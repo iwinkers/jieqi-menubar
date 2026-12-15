@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 
 let args = CommandLine.arguments
 let outDir = URL(fileURLWithPath: args.last!)
@@ -28,7 +29,33 @@ func rgb(_ hex: UInt32, _ alpha: CGFloat = 1) -> CGColor {
             alpha: alpha).cgColor
 }
 
-// MARK: - 图标：节气二字 + 系统风格玻璃底
+func gradient(_ colors: [CGColor], _ locations: [CGFloat]) -> CGGradient {
+    CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+               colors: colors as CFArray,
+               locations: locations)!
+}
+
+// MARK: - 文字轮廓：按墨迹包围盒排布，避免行距造成的视觉偏移
+
+func textPath(_ font: NSFont, gap: CGFloat) -> CGPath {
+    let ct = font as CTFont
+    let chars = Array("节气".utf16)
+    var glyphs = [CGGlyph](repeating: 0, count: chars.count)
+    CTFontGetGlyphsForCharacters(ct, chars, &glyphs, chars.count)
+    var advances = [CGSize](repeating: .zero, count: glyphs.count)
+    CTFontGetAdvancesForGlyphs(ct, .horizontal, glyphs, &advances, glyphs.count)
+    let out = CGMutablePath()
+    var x: CGFloat = 0
+    for (i, g) in glyphs.enumerated() {
+        if let glyphPath = CTFontCreatePathForGlyph(ct, g, nil) {
+            out.addPath(glyphPath, transform: CGAffineTransform(translationX: x, y: 0))
+        }
+        x += advances[i].width + gap
+    }
+    return out
+}
+
+// MARK: - 图标：宣纸底 + 苹方「节气」+ 朱红横线
 
 func makeIcon(pixels: CGFloat) -> NSImage {
     let s = pixels
@@ -42,63 +69,80 @@ func makeIcon(pixels: CGFloat) -> NSImage {
     let body = CGRect(x: s * 0.098, y: s * 0.098, width: s * 0.804, height: s * 0.804)
     let shape = squircle(in: body)
 
-    // 底部投影
+    // 投影
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -s * 0.011),
-                  blur: s * 0.020,
-                  color: NSColor.black.withAlphaComponent(0.26).cgColor)
+    ctx.setShadow(offset: CGSize(width: 0, height: -s * 0.010),
+                  blur: s * 0.019,
+                  color: NSColor.black.withAlphaComponent(0.20).cgColor)
     ctx.addPath(shape)
-    ctx.setFillColor(rgb(0x2C6096))
+    ctx.setFillColor(rgb(0xF2EADB))
     ctx.fillPath()
     ctx.restoreGState()
 
-    // 底色渐变：天青 → 暮蓝
     ctx.saveGState()
     ctx.addPath(shape)
     ctx.clip()
-    let space = CGColorSpaceCreateDeviceRGB()
-    let base = CGGradient(colorsSpace: space,
-                          colors: [rgb(0x7DC9EE), rgb(0x3B7BC0), rgb(0x1E4B85)] as CFArray,
-                          locations: [0, 0.5, 1])!
-    ctx.drawLinearGradient(base,
+
+    // 宣纸底：暖白渐变
+    ctx.drawLinearGradient(gradient([rgb(0xFEFCF7), rgb(0xF7F0E4), rgb(0xEDE3D2)], [0, 0.5, 1]),
                            start: CGPoint(x: body.midX, y: body.maxY),
                            end: CGPoint(x: body.midX, y: body.minY),
                            options: [])
 
-    // 右上暖光（太阳黄经的暗示，极淡）
-    let warm = CGGradient(colorsSpace: space,
-                          colors: [rgb(0xFFD08C, 0.26), rgb(0xFFD08C, 0)] as CFArray,
-                          locations: [0, 1])!
-    ctx.drawRadialGradient(warm,
-                           startCenter: CGPoint(x: body.maxX - body.width * 0.13,
-                                                y: body.maxY - body.height * 0.11),
-                           startRadius: 0,
-                           endCenter: CGPoint(x: body.maxX - body.width * 0.13,
-                                              y: body.maxY - body.height * 0.11),
-                           endRadius: body.width * 0.48,
-                           options: [.drawsAfterEndLocation])
+    // 纸纤维颗粒：小尺寸下会糊成噪点，只在 128px 以上绘制
+    if s >= 128 {
+        var seed: UInt64 = 20261216
+        func rnd() -> CGFloat {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return CGFloat(seed >> 33) / CGFloat(1 << 31)
+        }
+        let count = Int(2600 * (s / 512) * (s / 512))
+        let dot = max(1, s * 0.0032)
+        ctx.setFillColor(rgb(0x8A7A5E, 0.05))
+        for _ in 0..<count {
+            let x = body.minX + rnd() * body.width
+            let y = body.minY + rnd() * body.height
+            ctx.fill(CGRect(x: x, y: y, width: dot, height: dot))
+        }
+    }
 
-    // 左上柔光
-    let sheen = CGGradient(colorsSpace: space,
-                           colors: [rgb(0xFFFFFF, 0.16), rgb(0xFFFFFF, 0)] as CFArray,
-                           locations: [0, 1])!
-    ctx.drawRadialGradient(sheen,
-                           startCenter: CGPoint(x: body.minX + body.width * 0.22,
-                                                y: body.maxY - body.height * 0.10),
+    // 边角暗角，压出纸的厚度
+    ctx.drawRadialGradient(gradient([rgb(0xC7B394, 0), rgb(0xC7B394, 0.20)], [0.55, 1]),
+                           startCenter: CGPoint(x: body.midX, y: body.midY),
                            startRadius: 0,
-                           endCenter: CGPoint(x: body.minX + body.width * 0.22,
-                                              y: body.maxY - body.height * 0.10),
+                           endCenter: CGPoint(x: body.midX, y: body.midY),
                            endRadius: body.width * 0.78,
                            options: [.drawsAfterEndLocation])
 
-    // 底部内阴影，压出厚度
-    let depth = CGGradient(colorsSpace: space,
-                           colors: [rgb(0x0B2A4A, 0.30), rgb(0x0B2A4A, 0)] as CFArray,
-                           locations: [0, 1])!
-    ctx.drawLinearGradient(depth,
-                           start: CGPoint(x: body.midX, y: body.minY),
-                           end: CGPoint(x: body.midX, y: body.minY + body.height * 0.34),
-                           options: [])
+    // MARK: 文字与横线：整体作为一个色块垂直居中
+
+    let compact = s <= 64
+    let fontSize = body.width * (compact ? 0.44 : 0.42)
+    let font = ["PingFangSC-Semibold", "PingFangSC-Medium", "HiraginoSansGB-W6", "STHeitiSC-Medium"]
+        .compactMap { NSFont(name: $0, size: fontSize) }
+        .first ?? NSFont.boldSystemFont(ofSize: fontSize)
+
+    let glyphs = textPath(font, gap: fontSize * 0.05)
+    let ink = glyphs.boundingBoxOfPath
+
+    let barHeight = s * 0.013
+    let barWidth = body.width * 0.30
+    let barGap = ink.height * 0.20
+    let blockHeight = ink.height + barGap + barHeight
+    // 视觉重心略低于几何中心，抵消字形上重下轻
+    let centerY = body.midY - blockHeight * 0.01
+    let inkTopY = centerY + blockHeight / 2
+
+    var shift = CGAffineTransform(translationX: body.midX - ink.midX, y: inkTopY - ink.maxY)
+    ctx.addPath(glyphs.copy(using: &shift)!)
+    ctx.setFillColor(rgb(0x211F1B))
+    ctx.fillPath()
+
+    // 朱红横线
+    let barRect = CGRect(x: body.midX - barWidth / 2, y: inkTopY - blockHeight, width: barWidth, height: barHeight)
+    ctx.setFillColor(rgb(0xB33A2B, 0.90))
+    ctx.addPath(CGPath(roundedRect: barRect, cornerWidth: barHeight / 2, cornerHeight: barHeight / 2, transform: nil))
+    ctx.fillPath()
 
     // 边缘高光圈：顶亮底暗，模拟玻璃折射
     let inset = body.insetBy(dx: s * 0.0042, dy: s * 0.0042)
@@ -108,45 +152,13 @@ func makeIcon(pixels: CGFloat) -> NSImage {
     ctx.saveGState()
     ctx.addPath(ring)
     ctx.clip(using: .evenOdd)
-    let rim = CGGradient(colorsSpace: space,
-                         colors: [rgb(0xFFFFFF, 0.48), rgb(0xFFFFFF, 0.06), rgb(0xFFFFFF, 0.20)] as CFArray,
-                         locations: [0, 0.42, 1])!
-    ctx.drawLinearGradient(rim,
+    ctx.drawLinearGradient(gradient([rgb(0xFFFFFF, 0.85), rgb(0xFFFFFF, 0.05), rgb(0x8A7A5E, 0.12)], [0, 0.45, 1]),
                            start: CGPoint(x: body.midX, y: body.maxY),
                            end: CGPoint(x: body.midX, y: body.minY),
                            options: [])
     ctx.restoreGState()
+
     ctx.restoreGState()
-
-    // MARK: 文字「节气」
-
-    // 小尺寸去掉字影、略放大字号，避免糊成一团
-    let compact = s <= 64
-    let fontSize = body.width * (compact ? 0.45 : 0.415)
-    let font = ["HiraginoSans-W7", "HiraginoSansGB-W6", "PingFangSC-Semibold", "STHeitiSC-Medium"]
-        .compactMap { NSFont(name: $0, size: fontSize) }
-        .first ?? NSFont.boldSystemFont(ofSize: fontSize)
-    let shadow = NSShadow()
-    shadow.shadowColor = NSColor(srgbRed: 0.02, green: 0.10, blue: 0.22, alpha: 0.26)
-    shadow.shadowOffset = NSSize(width: 0, height: -s * 0.005)
-    shadow.shadowBlurRadius = s * 0.010
-    var attrs: [NSAttributedString.Key: Any] = [
-        .font: font,
-        .foregroundColor: NSColor.white.withAlphaComponent(0.98)
-    ]
-    if !compact { attrs[.shadow] = shadow }
-    let glyphs = ["节", "气"]
-    let gap = fontSize * (compact ? 0.06 : 0.10)
-    let sizes = glyphs.map { ($0 as NSString).size(withAttributes: attrs) }
-    let totalWidth = sizes.reduce(0) { $0 + $1.width } + gap
-    let capHeight = font.capHeight
-    var x = body.midX - totalWidth / 2
-    let y = body.midY - capHeight / 2 + s * 0.004
-    for (i, g) in glyphs.enumerated() {
-        (g as NSString).draw(at: NSPoint(x: x, y: y), withAttributes: attrs)
-        x += sizes[i].width + gap
-    }
-
     image.unlockFocus()
     return image
 }
