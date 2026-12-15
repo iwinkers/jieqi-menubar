@@ -1,0 +1,139 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var statusItem: NSStatusItem!
+    private let popover = NSPopover()
+    private var ticker: Timer?
+    let model = AppModel()
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = statusItem.button {
+            button.target = self
+            button.action = #selector(handleClick)
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            button.imagePosition = .imageLeading
+        }
+        popover.behavior = .transient
+        popover.animates = true
+
+        model.onStateChange = { [weak self] in self?.refreshMenuBar() }
+        refreshMenuBar()
+
+        // 每 30 秒校时一次，跨节自动换名
+        let t = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.model.now = Date(); self?.refreshMenuBar() }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        ticker = t
+
+        if CommandLine.arguments.contains("--demo") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                self?.togglePopover()
+            }
+        }
+    }
+
+    private func refreshMenuBar() {
+        guard let button = statusItem.button else { return }
+        model.now = Date()
+        let snap = model.snapshot
+        button.image = NSImage(systemSymbolName: snap?.current.info.season.symbol ?? "circle.dashed",
+                               accessibilityDescription: "节气")
+        button.image?.isTemplate = true
+        button.title = model.menuBarTitle()
+        button.font = .systemFont(ofSize: 12.5, weight: .regular)
+    }
+
+    @objc private func handleClick() {
+        if let event = NSApp.currentEvent, event.type == .rightMouseUp {
+            showContextMenu()
+            return
+        }
+        togglePopover()
+    }
+
+    private func togglePopover() {
+        if popover.isShown {
+            popover.performClose(nil)
+            return
+        }
+        guard let button = statusItem.button else { return }
+        let host = NSHostingController(rootView: PanelView(model: model))
+        if #available(macOS 13.0, *) { host.sizingOptions = [.preferredContentSize] }
+        popover.contentViewController = host
+        model.now = Date()
+        model.selectedIndex = nil
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func showContextMenu() {
+        let menu = NSMenu()
+        let nameItem = NSMenuItem(title: "少年先生的节气", action: nil, keyEquivalent: "")
+        nameItem.isEnabled = false
+        menu.addItem(nameItem)
+        menu.addItem(.separator())
+        let quit = NSMenuItem(title: "退出", action: #selector(quit), keyEquivalent: "q")
+        quit.target = self
+        menu.addItem(quit)
+        // 临时挂载菜单再触发，避免 statusItem 长按菜单行为残留
+        statusItem.menu = menu
+        statusItem.button?.performClick(nil)
+        statusItem.menu = nil
+    }
+
+    @objc private func quit() {
+        NSApp.terminate(nil)
+    }
+}
+
+// MARK: - 预览渲染（开发自检用）
+
+@MainActor
+func renderPreview(to path: String) {
+    for (index, appearanceName) in [NSAppearance.Name.aqua, .darkAqua].enumerated() {
+        NSApp.appearance = NSAppearance(named: appearanceName)
+        let model = AppModel()
+        if let raw = ProcessInfo.processInfo.environment["JIEQI_SELECT"], let idx = Int(raw) {
+            model.selectedIndex = idx
+        }
+        let panel = PanelView(model: model)
+        let probe = NSHostingView(rootView: panel)
+        let measured = probe.fittingSize
+        let content = ZStack {
+            LinearGradient(colors: appearanceName == .aqua
+                           ? [Color(white: 0.97), Color(white: 0.93)]
+                           : [Color(white: 0.20), Color(white: 0.15)],
+                           startPoint: .top, endPoint: .bottom)
+            panel
+        }
+        .frame(width: max(measured.width, 372), height: max(measured.height, 200))
+
+        let renderer = ImageRenderer(content: content)
+        renderer.scale = 2
+        guard let image = renderer.cgImage else { continue }
+        let url = URL(fileURLWithPath: index == 0 ? path : path.replacingOccurrences(of: ".png", with: "-dark.png"))
+        let rep = NSBitmapImageRep(cgImage: image)
+        if let data = rep.representation(using: .png, properties: [:]) {
+            try? data.write(to: url)
+            print("rendered", url.path)
+        }
+    }
+}
+
+MainActor.assumeIsolated {
+    let app = NSApplication.shared
+    let delegate = AppDelegate()
+    app.delegate = delegate
+    app.setActivationPolicy(.accessory)
+
+    if let index = CommandLine.arguments.firstIndex(of: "--render"), index + 1 < CommandLine.arguments.count {
+        renderPreview(to: CommandLine.arguments[index + 1])
+        exit(0)
+    }
+
+    app.run()
+}
