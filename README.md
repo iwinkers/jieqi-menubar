@@ -2,7 +2,7 @@
 
 macOS 菜单栏二十四节气应用：菜单栏常驻当前节气，点开可看这个节气代表什么，以及**下一个节气还有多久**。纯原生 Swift + AppKit/SwiftUI，无 Dock 图标。
 
-- 当前版本：**1.0.1（build 1）**
+- 当前版本：**1.0.2（build 1）**
 - Bundle ID：`com.iwinkers.jieqi`
 - 安装路径：`/Applications/少年先生的节气.app`
 - 系统要求：macOS 13 及以上（Apple Silicon）
@@ -44,7 +44,7 @@ bash build.sh
 产物为 `少年先生的节气.app`（arm64，最低 macOS 13，ad-hoc 签名）。
 
 - 交节时刻表是生成产物（约 3600 条数据），**不入库**：首次构建时 `build.sh` 会自动调用 `tools/gen_terms.py` 生成，需先 `pip3 install ephem`；生成后再次构建无需 Python
-- 图标由 `makeicon.swift` 现场绘制：按 macOS 图标网格（主体约占画布 80%）画超椭圆圆角，天青→暮蓝渐变、边缘高光圈与底部投影，中心为「节气」二字（黑体）；16–64px 小尺寸自动去掉字影并放大字号，不需要外部素材
+- 图标由 `makeicon.swift` 现场绘制：宣纸质感的暖白超椭圆底（主体约占画布 80%，带纸纤维颗粒与边角暗角），中心是苹方 Semibold 的「节气」二字加一道朱红横线，字形按墨迹包围盒居中；128px 以下不画纸纹（否则糊成噪点），64px 以下自动放大字号，不需要外部素材
 
 ## 目录结构
 
