@@ -1,0 +1,15 @@
+# 生成产物（由 tools/gen_terms.py 生成）
+Sources/SolarTermData.swift
+
+# 构建产物
+build/
+*.app/
+releases/
+
+# 系统与编辑器
+.DS_Store
+*.swp
+
+# Python
+__pycache__/
+*.pyc
