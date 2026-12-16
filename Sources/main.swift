@@ -81,6 +81,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let check = NSMenuItem(title: "检查更新", action: #selector(checkUpdates), keyEquivalent: "")
         check.target = self
         menu.addItem(check)
+        let login = NSMenuItem(title: "开机自启", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
+        login.target = self
+        login.state = model.launchAtLogin ? .on : .off
+        menu.addItem(login)
         menu.addItem(.separator())
         let quit = NSMenuItem(title: "退出", action: #selector(quit), keyEquivalent: "q")
         quit.target = self
@@ -92,7 +96,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func checkUpdates() {
-        model.checkForUpdates()
+        model.checkForUpdates { [weak self] status in
+            guard let self else { return }
+            switch status {
+            case .newer(let version):
+                NSWorkspace.shared.open(AppModel.repoURL)
+                self.inform("发现新版 \(version)，已在浏览器打开仓库页面。")
+            case .upToDate:
+                self.inform("当前 \(self.model.currentVersion) 已是最新版本。")
+            case .failed:
+                self.inform("检查失败，请确认网络后重试。")
+            default:
+                break
+            }
+        }
+    }
+
+    @objc private func toggleLaunchAtLogin() {
+        model.launchAtLogin.toggle()
+    }
+
+    private func inform(_ text: String) {
+        let alert = NSAlert()
+        alert.messageText = "少年先生的节气"
+        alert.informativeText = text
+        alert.addButton(withTitle: "好")
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
     }
 
     @objc private func quit() {
