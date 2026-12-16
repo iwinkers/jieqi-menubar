@@ -106,20 +106,23 @@ struct PanelView: View {
                 }
                 Spacer(minLength: 0)
 
-                Button {
-                    guard !focus.isCurrent else { return }
-                    model.selectedIndex = nil
-                } label: {
-                    Image(systemName: focus.isCurrent ? info.season.symbol : "arrow.uturn.backward")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(accent)
-                        .frame(width: 30, height: 30)
-                        .background(Circle().fill(accent.opacity(0.12)))
-                        .contentShape(Circle())
+                // 当前节气时右上角不再重复放季节图标（左侧贴纸已经够了），
+                // 只有翻到别的节气时才出现「回到当前节气」的小箭头
+                if !focus.isCurrent {
+                    Button {
+                        model.selectedIndex = nil
+                    } label: {
+                        Image(systemName: "arrow.uturn.backward")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(accent)
+                            .frame(width: 30, height: 30)
+                            .background(Circle().fill(accent.opacity(0.12)))
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .focusable(false)
+                    .help("回到当前节气")
                 }
-                .buttonStyle(.plain)
-                .focusable(false)
-                .help(focus.isCurrent ? info.season.rawValue : "回到当前节气")
             }
 
             HStack(spacing: 6) {

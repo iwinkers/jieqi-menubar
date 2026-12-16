@@ -1,0 +1,8 @@
+#!/bin/bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+APP="少年先生的节气"
+BUNDLE="$ROOT/$APP.app"
+VERSION="1.0.12"
+ACTOOL="/Applications/Xcode.app/Contents/Developer/usr/bin/actool"
