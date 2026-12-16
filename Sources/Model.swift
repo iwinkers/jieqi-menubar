@@ -86,6 +86,12 @@ final class AppModel: ObservableObject {
     static let repoURL = URL(string: "https://github.com/iwinkers/jieqi-menubar")!
     private static let versionProbe = URL(
         string: "https://raw.githubusercontent.com/iwinkers/jieqi-menubar/main/build.sh")!
+    /// 最新 Release，用来取安装包附件的直链
+    private static let releaseAPI = URL(
+        string: "https://api.github.com/repos/iwinkers/jieqi-menubar/releases/latest")!
+
+    /// 本次查询到的安装包直链（Release 里的 .dmg 附件），没有就是 nil
+    private(set) var downloadURL: URL?
 
     /// 面板玻璃浓度
     @Published var glass: GlassLevel {
@@ -116,10 +122,11 @@ final class AppModel: ObservableObject {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
     }
 
-    /// 向仓库拉一次 build.sh，读出里面的 VERSION 作为线上版本
-    func checkForUpdates(completion: ((UpdateStatus) -> Void)? = nil) {
+    /// 向仓库拉一次 build.sh，读出里面的 VERSION 作为线上版本；发现新版再去找 Release 里的安装包
+    func checkForUpdates(completion: ((UpdateStatus, URL?) -> Void)? = nil) {
         guard updateStatus != .checking else { return }
         updateStatus = .checking
+        downloadURL = nil
         var request = URLRequest(url: Self.versionProbe)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.timeoutInterval = 12
@@ -135,14 +142,47 @@ final class AppModel: ObservableObject {
             }
             Task { @MainActor in
                 guard let self else { return }
-                if let remote {
-                    self.updateStatus = Self.isNewer(remote, than: self.currentVersion)
-                        ? .newer(remote) : .upToDate
-                } else {
+                guard let remote else {
                     self.updateStatus = .failed
+                    completion?(self.updateStatus, nil)
+                    return
                 }
-                completion?(self.updateStatus)
+                guard Self.isNewer(remote, than: self.currentVersion) else {
+                    self.updateStatus = .upToDate
+                    completion?(self.updateStatus, nil)
+                    return
+                }
+                self.updateStatus = .newer(remote)
+                self.resolveDownloadURL { url in
+                    self.downloadURL = url
+                    completion?(.newer(remote), url)
+                }
             }
+        }.resume()
+    }
+
+    /// 从最新 Release 的附件里挑一个 .dmg 直链
+    private func resolveDownloadURL(_ done: @escaping (URL?) -> Void) {
+        var request = URLRequest(url: Self.releaseAPI)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.timeoutInterval = 12
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        URLSession.shared.dataTask(with: request) { data, _, _ in
+            var found: URL?
+            if let data,
+               let obj = try? JSONSerialization.jsonObject(with: data),
+               let json = obj as? [String: Any],
+               let assets = json["assets"] as? [[String: Any]] {
+                for asset in assets {
+                    guard let name = asset["name"] as? String,
+                          name.lowercased().hasSuffix(".dmg"),
+                          let link = asset["browser_download_url"] as? String,
+                          let url = URL(string: link) else { continue }
+                    found = url
+                    break
+                }
+            }
+            Task { @MainActor in done(found) }
         }.resume()
     }
 
