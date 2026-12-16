@@ -30,6 +30,23 @@ final class AppModel: ObservableObject {
     @Published var launchAtLogin: Bool {
         didSet { LaunchAtLogin.set(launchAtLogin) }
     }
+    /// 菜单栏文字字号
+    @Published var menuBarFontSize: Double {
+        didSet {
+            UserDefaults.standard.set(menuBarFontSize, forKey: "menuBarFontSize")
+            onStateChange?()
+        }
+    }
+    /// 菜单栏图标字号
+    @Published var menuBarIconSize: Double {
+        didSet {
+            UserDefaults.standard.set(menuBarIconSize, forKey: "menuBarIconSize")
+            onStateChange?()
+        }
+    }
+
+    static let fontRange: ClosedRange<Double> = 10...17
+    static let iconRange: ClosedRange<Double> = 10...20
 
     var onStateChange: (() -> Void)?
 
@@ -39,6 +56,10 @@ final class AppModel: ObservableObject {
         let saved = UserDefaults.standard.string(forKey: "menuBarStyle") ?? MenuBarStyle.name.rawValue
         style = MenuBarStyle(rawValue: saved) ?? .name
         launchAtLogin = LaunchAtLogin.isEnabled
+        let fs = UserDefaults.standard.double(forKey: "menuBarFontSize")
+        menuBarFontSize = fs > 0 ? min(max(fs, Self.fontRange.lowerBound), Self.fontRange.upperBound) : 12.5
+        let isz = UserDefaults.standard.double(forKey: "menuBarIconSize")
+        menuBarIconSize = isz > 0 ? min(max(isz, Self.iconRange.lowerBound), Self.iconRange.upperBound) : 15
     }
 
     var snapshot: (current: TermMoment, next: TermMoment)? {

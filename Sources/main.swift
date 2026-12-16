@@ -40,11 +40,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let button = statusItem.button else { return }
         model.now = Date()
         let snap = model.snapshot
+        let symbol = NSImage.SymbolConfiguration(pointSize: model.menuBarIconSize, weight: .regular)
         button.image = NSImage(systemSymbolName: snap?.current.info.season.symbol ?? "circle.dashed",
-                               accessibilityDescription: "节气")
+                               accessibilityDescription: "节气")?
+            .withSymbolConfiguration(symbol)
         button.image?.isTemplate = true
         button.title = model.menuBarTitle()
-        button.font = .systemFont(ofSize: 12.5, weight: .regular)
+        button.font = .systemFont(ofSize: model.menuBarFontSize, weight: .regular)
     }
 
     @objc private func handleClick() {
