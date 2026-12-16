@@ -14,6 +14,8 @@ struct PanelView: View {
                 nextCard(next: snap.next)
                 separator
                 grid(snap: snap)
+                separator
+                sizeSection
                 footer
             } else {
                 Text("节气数据暂不可用（支持 1950–2100 年）")
@@ -278,12 +280,84 @@ struct PanelView: View {
         .help(date.map { "\(info.name) · \(Fmt.point($0, reference: model.now))" } ?? info.name)
     }
 
+    // MARK: - 菜单栏大小
+
+    private var sizeSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("菜单栏大小")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text("点击 − + 调节，即时生效")
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(.tertiary)
+            }
+            HStack(spacing: 16) {
+                sizeGroup(title: "字号",
+                          value: Binding(get: { model.menuBarFontSize },
+                                         set: { model.menuBarFontSize = $0 }),
+                          range: AppModel.fontRange, step: 0.5,
+                          label: String(format: "%.1f", model.menuBarFontSize))
+                sizeGroup(title: "图标",
+                          value: Binding(get: { model.menuBarIconSize },
+                                         set: { model.menuBarIconSize = $0 }),
+                          range: AppModel.iconRange, step: 1,
+                          label: String(format: "%.0f", model.menuBarIconSize))
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    private func sizeGroup(title: String, value: Binding<Double>, range: ClosedRange<Double>,
+                           step: Double, label: String) -> some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .font(.system(size: 10.5))
+                .foregroundStyle(.secondary)
+            HStack(spacing: 0) {
+                stepButton(symbol: "minus", enabled: value.wrappedValue > range.lowerBound + 0.001) {
+                    value.wrappedValue = max(range.lowerBound, value.wrappedValue - step)
+                }
+                Text(label)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.primary.opacity(0.85))
+                    .frame(minWidth: 30)
+                stepButton(symbol: "plus", enabled: value.wrappedValue < range.upperBound - 0.001) {
+                    value.wrappedValue = min(range.upperBound, value.wrappedValue + step)
+                }
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 2)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.primary.opacity(0.06))
+            )
+        }
+    }
+
+    private func stepButton(symbol: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 8.5, weight: .semibold))
+                .foregroundStyle(enabled ? Color.primary.opacity(0.72) : Color.secondary.opacity(0.32))
+                .frame(width: 16, height: 16)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .focusable(false)
+        .disabled(!enabled)
+        .help(symbol == "plus" ? "增大" : "减小")
+    }
+
     // MARK: - 底栏
 
     private var footer: some View {
         HStack(spacing: 8) {
             stylePicker
             Spacer(minLength: 0)
+            updateButton
             iconButton(symbol: "power", active: model.launchAtLogin,
                        hint: model.launchAtLogin ? "已设为开机自启，点击关闭" : "开机自启") {
                 model.launchAtLogin.toggle()
@@ -293,6 +367,75 @@ struct PanelView: View {
             }
         }
         .padding(.top, 10)
+    }
+
+    // MARK: - 检查更新
+
+    private var updateLabel: String {
+        switch model.updateStatus {
+        case .idle: return "检查更新"
+        case .checking: return "检查中…"
+        case .upToDate: return "已是最新"
+        case .newer(let v): return "新版 \(v)"
+        case .failed: return "检查失败"
+        }
+    }
+
+    private var updateSymbol: String {
+        switch model.updateStatus {
+        case .idle: return "arrow.triangle.2.circlepath"
+        case .checking: return "clock"
+        case .upToDate: return "checkmark"
+        case .newer: return "arrow.down.circle"
+        case .failed: return "exclamationmark.triangle"
+        }
+    }
+
+    private var updateTint: Color {
+        switch model.updateStatus {
+        case .newer: return Color.accentColor
+        case .upToDate: return Color.secondary
+        case .failed: return Color.orange
+        default: return Color.secondary
+        }
+    }
+
+    private var updateHelp: String {
+        switch model.updateStatus {
+        case .idle: return "检查更新（读取 GitHub 仓库版本号）"
+        case .checking: return "正在查询远端版本…"
+        case .upToDate: return "当前 \(model.currentVersion) 已是最新版本"
+        case .newer(let v): return "发现 \(v)，点击打开仓库下载"
+        case .failed: return "查询失败，点击重试"
+        }
+    }
+
+    private var updateButton: some View {
+        Button {
+            switch model.updateStatus {
+            case .newer: NSWorkspace.shared.open(AppModel.repoURL)
+            case .checking: break
+            default: model.checkForUpdates()
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: updateSymbol)
+                    .font(.system(size: 8.5, weight: .semibold))
+                Text(updateLabel)
+                    .font(.system(size: 9.5, weight: .medium))
+            }
+            .foregroundStyle(updateTint)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3.5)
+            .background(
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(Color.primary.opacity(0.06))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .focusable(false)
+        .help(updateHelp)
     }
 
     private var stylePicker: some View {
