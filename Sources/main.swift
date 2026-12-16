@@ -85,6 +85,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showContextMenu() {
+        let menu = buildContextMenu()
+        // 临时挂载菜单再触发，避免 statusItem 长按菜单行为残留
+        statusItem.menu = menu
+        statusItem.button?.performClick(nil)
+        statusItem.menu = nil
+    }
+
+    /// 右键菜单的完整结构（拆出来便于 --dump-menu 自检）
+    func buildContextMenu() -> NSMenu {
         let menu = NSMenu()
         let nameItem = NSMenuItem(title: "少年先生的节气", action: nil, keyEquivalent: "")
         nameItem.isEnabled = false
@@ -125,9 +134,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(sizeItem)
         menu.addItem(.separator())
 
-        let check = NSMenuItem(title: "检查更新", action: #selector(checkUpdates), keyEquivalent: "")
-        check.target = self
-        menu.addItem(check)
         let login = NSMenuItem(title: "开机自启", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
         login.target = self
         login.state = model.launchAtLogin ? .on : .off
@@ -143,14 +149,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         glassItem.submenu = glassMenu
         menu.addItem(glassItem)
-        menu.addItem(.separator())
+
+        let check = NSMenuItem(title: "检查更新", action: #selector(checkUpdates), keyEquivalent: "")
+        check.target = self
+        menu.addItem(check)
+
+        // 版本号：只读一行，紧贴「退出」上方
+        let version = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.0.13"
+        let versionItem = NSMenuItem(title: "版本 \(version)", action: nil, keyEquivalent: "")
+        versionItem.isEnabled = false
+        menu.addItem(versionItem)
+
         let quit = NSMenuItem(title: "退出", action: #selector(quit), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
-        // 临时挂载菜单再触发，避免 statusItem 长按菜单行为残留
-        statusItem.menu = menu
-        statusItem.button?.performClick(nil)
-        statusItem.menu = nil
+        return menu
+    }
+
+    /// 自检：把右键菜单的标题按层级打印出来
+    func dumpContextMenu() {
+        func walk(_ menu: NSMenu, indent: String) {
+            for item in menu.items {
+                print(indent + (item.isSeparatorItem ? "----" : item.title + (item.isEnabled ? "" : "（只读）")))
+                if let sub = item.submenu { walk(sub, indent: indent + "    ") }
+            }
+        }
+        walk(buildContextMenu(), indent: "")
     }
 
     private func stepItem(_ title: String, _ action: Selector, _ enabled: Bool) -> NSMenuItem {
@@ -267,6 +291,11 @@ MainActor.assumeIsolated {
     let delegate = AppDelegate()
     app.delegate = delegate
     app.setActivationPolicy(.accessory)
+
+    if CommandLine.arguments.contains("--dump-menu") {
+        delegate.dumpContextMenu()
+        exit(0)
+    }
 
     if let index = CommandLine.arguments.firstIndex(of: "--render"), index + 1 < CommandLine.arguments.count {
         renderPreview(to: CommandLine.arguments[index + 1])
