@@ -183,12 +183,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func checkUpdates() {
-        model.checkForUpdates { [weak self] status in
+        model.checkForUpdates { [weak self] status, download in
             guard let self else { return }
             switch status {
             case .newer(let version):
-                NSWorkspace.shared.open(AppModel.repoURL)
-                self.inform("发现新版 \(version)，已在浏览器打开仓库页面。")
+                if let download {
+                    NSWorkspace.shared.open(download)
+                    self.inform("发现新版 \(version)，已开始下载安装包，下载完成后打开 DMG 把 App 拖进「应用程序」即可。")
+                } else {
+                    NSWorkspace.shared.open(AppModel.repoURL)
+                    self.inform("发现新版 \(version)，该版本还没有安装包附件，已在浏览器打开仓库页面。")
+                }
             case .upToDate:
                 self.inform("当前 \(self.model.currentVersion) 已是最新版本。")
             case .failed:
