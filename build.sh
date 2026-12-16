@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 APP="少年先生的节气"
 BUNDLE="$ROOT/$APP.app"
-VERSION="1.0.9"
+VERSION="1.0.10"
 ACTOOL="/Applications/Xcode.app/Contents/Developer/usr/bin/actool"
 
 # 节气时刻表是生成产物（约 3600 个时刻），仓库不存放，首次构建自动生成
