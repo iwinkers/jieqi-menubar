@@ -1,14 +1,5 @@
 import SwiftUI
 
-private extension Font {
-    static func songti(_ size: CGFloat) -> Font {
-        if NSFont(name: "Songti SC", size: size) != nil {
-            return .custom("Songti SC", size: size)
-        }
-        return .system(size: size, design: .serif)
-    }
-}
-
 struct PanelView: View {
     @ObservedObject var model: AppModel
     @State private var hover: Int?
@@ -66,7 +57,7 @@ struct PanelView: View {
                         .foregroundStyle(.secondary)
                     HStack(alignment: .firstTextBaseline, spacing: 7) {
                         Text(info.name)
-                            .font(.songti(30))
+                            .font(.system(size: 30, weight: .medium))
                             .foregroundStyle(.primary)
                         if !focus.isCurrent {
                             Text(focus.moment.date > model.now ? "未到" : "已过")
@@ -186,7 +177,7 @@ struct PanelView: View {
                     .font(.system(size: 10.5))
                     .foregroundStyle(.secondary)
                 Text(next.info.name)
-                    .font(.songti(16))
+                    .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(.primary)
                 if isToday {
                     Text("今天")
