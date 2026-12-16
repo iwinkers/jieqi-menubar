@@ -82,7 +82,7 @@ final class AppModel: ObservableObject {
     }
 
     /// 向仓库拉一次 build.sh，读出里面的 VERSION 作为线上版本
-    func checkForUpdates() {
+    func checkForUpdates(completion: ((UpdateStatus) -> Void)? = nil) {
         guard updateStatus != .checking else { return }
         updateStatus = .checking
         var request = URLRequest(url: Self.versionProbe)
@@ -106,6 +106,7 @@ final class AppModel: ObservableObject {
                 } else {
                     self.updateStatus = .failed
                 }
+                completion?(self.updateStatus)
             }
         }.resume()
     }
