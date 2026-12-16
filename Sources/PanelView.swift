@@ -1,40 +1,66 @@
 import SwiftUI
 
+private extension Season {
+    /// 可爱风点缀：一个一眼能认出来的季节表情
+    var emoji: String {
+        switch self {
+        case .spring: return "🌱"
+        case .summer: return "☀️"
+        case .autumn: return "🍂"
+        case .winter: return "❄️"
+        }
+    }
+}
+
 struct PanelView: View {
     @ObservedObject var model: AppModel
     @State private var hover: Int?
+    @Environment(\.colorScheme) private var scheme
+
+    /// 深色下把季节色调亮一点，保证粉嫩底色上的字还看得清
+    private func ink(_ color: Color) -> Color {
+        guard scheme == .dark else { return color }
+        let base = NSColor(color).usingColorSpace(.sRGB) ?? NSColor.systemBlue
+        let lifted = base.blended(withFraction: 0.45, of: .white) ?? base
+        return Color(nsColor: lifted)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 13) {
             if let snap = model.snapshot, let focus = model.focused {
                 header(snap: snap, focus: focus)
-                separator
                 detail(focus: focus)
-                separator
                 nextCard(next: snap.next)
-                separator
                 grid(snap: snap)
             } else {
                 Text("节气数据暂不可用（支持 1950–2100 年）")
-                    .font(.system(size: 12))
+                    .font(.system(size: 12, design: .rounded))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 120)
             }
         }
         .padding(.horizontal, 16)
         .padding(.top, 14)
-        .padding(.bottom, 10)
+        .padding(.bottom, 12)
         .frame(width: 372)
-        .background(Color(nsColor: .windowBackgroundColor).opacity(model.glass.veil))
+        .background(background)
         .onAppear { model.startTicking() }
         .onDisappear { model.stopTicking() }
     }
 
-    private var separator: some View {
-        Rectangle()
-            .fill(Color.primary.opacity(0.07))
-            .frame(height: 1)
-            .padding(.vertical, 9)
+    // MARK: - 背景（保留液态玻璃，叠一层极淡的季节色晕）
+
+    private var background: some View {
+        ZStack {
+            Color(nsColor: .windowBackgroundColor).opacity(model.glass.veil)
+            if let snap = model.snapshot {
+                let accent = ink(snap.current.info.season.accent)
+                RadialGradient(colors: [accent.opacity(0.13), accent.opacity(0)],
+                               center: .topLeading, startRadius: 2, endRadius: 240)
+                RadialGradient(colors: [accent.opacity(0.07), accent.opacity(0)],
+                               center: .bottomTrailing, startRadius: 2, endRadius: 200)
+            }
+        }
     }
 
     // MARK: - 头部
@@ -42,83 +68,98 @@ struct PanelView: View {
     private func header(snap: (current: TermMoment, next: TermMoment),
                         focus: (moment: TermMoment, isCurrent: Bool)) -> some View {
         let info = focus.moment.info
-        let accent = info.season.accent
+        let accent = ink(info.season.accent)
         let length = SolarTerms.termLength(before: snap.next)
         let elapsed = model.now.timeIntervalSince(snap.current.date)
         let progress = min(1, max(0, elapsed / length))
         let dayNo = Int(elapsed / 86400) + 1
         let totalDays = max(1, Int((length / 86400).rounded()))
 
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 8) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("\(info.season.rawValue) · 本季第 \(Catalog.seasonalOrdinal(of: info)) 个节气 · 太阳黄经 \(info.longitude)°")
-                        .font(.system(size: 10.5))
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 11) {
+                // 圆形贴纸：季节表情
+                ZStack {
+                    Circle().fill(accent.opacity(0.16))
+                    Circle().strokeBorder(accent.opacity(0.26), lineWidth: 1.5)
+                    Text(info.season.emoji)
+                        .font(.system(size: 21))
+                }
+                .frame(width: 46, height: 46)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("\(info.season.rawValue) · 第 \(Catalog.seasonalOrdinal(of: info)) 个节气 · 黄经 \(info.longitude)°")
+                        .font(.system(size: 10, weight: .medium, design: .rounded))
                         .foregroundStyle(.secondary)
-                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    HStack(spacing: 7) {
                         Text(info.name)
-                            .font(.system(size: 30, weight: .medium))
+                            .font(.system(size: 30, weight: .bold, design: .rounded))
                             .foregroundStyle(.primary)
                         if !focus.isCurrent {
                             Text(focus.moment.date > model.now ? "未到" : "已过")
-                                .font(.system(size: 9.5, weight: .medium))
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1.5)
-                                .background(Capsule().fill(Color.primary.opacity(0.08)))
+                                .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                                .foregroundStyle(accent)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2.5)
+                                .background(Capsule().fill(accent.opacity(0.14)))
                         }
-                        Spacer(minLength: 0)
                     }
                 }
                 Spacer(minLength: 0)
+
                 Button {
                     guard !focus.isCurrent else { return }
                     model.selectedIndex = nil
                 } label: {
                     Image(systemName: focus.isCurrent ? info.season.symbol : "arrow.uturn.backward")
-                        .font(.system(size: 15))
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(accent)
-                        .frame(width: 24, height: 24)
-                        .contentShape(Rectangle())
+                        .frame(width: 30, height: 30)
+                        .background(Circle().fill(accent.opacity(0.12)))
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .focusable(false)
                 .help(focus.isCurrent ? info.season.rawValue : "回到当前节气")
             }
-            .padding(.bottom, 6)
 
             HStack(spacing: 6) {
                 Text(Fmt.point(focus.moment.date, reference: model.now))
-                    .font(.system(size: 11.5))
+                    .font(.system(size: 11.5, weight: .medium, design: .rounded))
                     .foregroundStyle(.secondary)
                 Text("·").foregroundStyle(.tertiary)
                 if focus.isCurrent {
                     Text("第 \(dayNo) 天 / 共 \(totalDays) 天")
-                        .font(.system(size: 11.5))
+                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
                         .foregroundStyle(.secondary)
                 } else if focus.moment.date > model.now {
-                    Text("距现在还有 \(Fmt.countdown(focus.moment.date.timeIntervalSince(model.now)))")
-                        .font(.system(size: 11.5))
+                    Text("还有 \(Fmt.countdown(focus.moment.date.timeIntervalSince(model.now)))")
+                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                         .foregroundStyle(accent)
                 } else {
-                    Text("已经过去 \(Fmt.countdown(model.now.timeIntervalSince(focus.moment.date)))")
-                        .font(.system(size: 11.5))
+                    Text("已过 \(Fmt.countdown(model.now.timeIntervalSince(focus.moment.date)))")
+                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
                         .foregroundStyle(.secondary)
                 }
             }
-            .padding(.bottom, 9)
 
             if focus.isCurrent {
                 GeometryReader { geo in
+                    let width = max(9, geo.size.width * progress)
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color.primary.opacity(0.08))
+                        Capsule().fill(Color.primary.opacity(0.07))
                         Capsule()
-                            .fill(LinearGradient(colors: [accent.opacity(0.6), accent],
+                            .fill(LinearGradient(colors: [accent.opacity(0.55), accent],
                                                  startPoint: .leading, endPoint: .trailing))
-                            .frame(width: max(3, geo.size.width * progress))
+                            .frame(width: width)
+                        Circle()
+                            .fill(.white)
+                            .overlay(Circle().strokeBorder(accent.opacity(0.55), lineWidth: 1.5))
+                            .shadow(color: .black.opacity(0.13), radius: 1.5, y: 0.5)
+                            .frame(width: 9, height: 9)
+                            .offset(x: width - 9)
                     }
                 }
-                .frame(height: 3)
+                .frame(height: 10)
             }
         }
     }
@@ -127,90 +168,97 @@ struct PanelView: View {
 
     private func detail(focus: (moment: TermMoment, isCurrent: Bool)) -> some View {
         let info = focus.moment.info
-        let accent = info.season.accent
+        let accent = ink(info.season.accent)
 
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 9) {
             Text(info.meaning)
-                .font(.system(size: 12))
-                .foregroundStyle(Color.primary.opacity(0.82))
-                .lineSpacing(3)
+                .font(.system(size: 12, design: .rounded))
+                .foregroundStyle(Color.primary.opacity(0.84))
+                .lineSpacing(3.5)
                 .fixedSize(horizontal: false, vertical: true)
 
-            HStack(spacing: 5) {
+            HStack(spacing: 6) {
                 Text("三候")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.tertiary)
-                    .padding(.trailing, 1)
+                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                    .foregroundStyle(accent.opacity(0.9))
                 ForEach(info.hou, id: \.self) { hou in
                     Text(hou)
-                        .font(.system(size: 10.5))
+                        .font(.system(size: 10.5, weight: .medium, design: .rounded))
                         .foregroundStyle(accent)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2.5)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
                         .background(Capsule().fill(accent.opacity(0.13)))
                 }
             }
 
-            HStack(alignment: .top, spacing: 5) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 9))
-                    .foregroundStyle(.tertiary)
-                    .padding(.top, 2)
+            HStack(alignment: .top, spacing: 6) {
+                Text("🌿").font(.system(size: 10.5))
+                    .padding(.top, 1)
                 Text(info.custom)
-                    .font(.system(size: 11))
+                    .font(.system(size: 11, design: .rounded))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(Color.primary.opacity(0.05))
+            )
         }
     }
 
     // MARK: - 下一个节气
 
     private func nextCard(next: TermMoment) -> some View {
-        let accent = next.info.season.accent
+        let accent = ink(next.info.season.accent)
         let remain = next.date.timeIntervalSince(model.now)
         let isToday = Calendar.current.isDate(next.date, inSameDayAs: model.now)
 
-        return VStack(alignment: .leading, spacing: 5) {
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Text("下一个节气")
-                    .font(.system(size: 10.5))
+                Text("⏳").font(.system(size: 10.5))
+                Text("下一个")
+                    .font(.system(size: 10.5, weight: .medium, design: .rounded))
                     .foregroundStyle(.secondary)
                 Text(next.info.name)
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.system(size: 16, weight: .bold, design: .rounded))
                     .foregroundStyle(.primary)
                 if isToday {
                     Text("今天")
-                        .font(.system(size: 9, weight: .medium))
+                        .font(.system(size: 9, weight: .bold, design: .rounded))
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
                         .background(Capsule().fill(accent))
                 }
                 Spacer(minLength: 0)
                 Text(Fmt.point(next.date, reference: model.now))
-                    .font(.system(size: 10.5))
+                    .font(.system(size: 10.5, weight: .medium, design: .rounded))
                     .foregroundStyle(.secondary)
             }
-            HStack(alignment: .firstTextBaseline, spacing: 5) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("还有")
-                    .font(.system(size: 11))
+                    .font(.system(size: 11, design: .rounded))
                     .foregroundStyle(.secondary)
                 Text(Fmt.countdown(remain))
-                    .font(.system(size: 16.5, weight: .semibold))
+                    .font(.system(size: 17, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(accent)
             }
         }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 9)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
         .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(accent.opacity(0.10))
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(LinearGradient(colors: [accent.opacity(0.17), accent.opacity(0.05)],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .strokeBorder(accent.opacity(0.16), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(accent.opacity(0.30),
+                              style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
         )
     }
 
@@ -223,14 +271,14 @@ struct PanelView: View {
         return VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Text("二十四节气")
-                    .font(.system(size: 10.5))
+                    .font(.system(size: 10.5, weight: .bold, design: .rounded))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text("按四季排列 · 点击查看释义")
-                    .font(.system(size: 9.5))
+                Text("点一点看释义")
+                    .font(.system(size: 9.5, weight: .medium, design: .rounded))
                     .foregroundStyle(.tertiary)
             }
-            LazyVGrid(columns: columns, spacing: 4) {
+            LazyVGrid(columns: columns, spacing: 5) {
                 ForEach(Catalog.seasonalOrder, id: \.self) { idx in
                     cell(idx: idx, snap: snap, year: year)
                 }
@@ -244,31 +292,31 @@ struct PanelView: View {
         let isSelected = (model.selectedIndex ?? snap.current.index) == idx
         let date = SolarTerms.nearest(index: idx, to: model.now)
         let isPast = !isCurrent && (date ?? .distantPast) < snap.current.date
-        let accent = info.season.accent
+        let accent = ink(info.season.accent)
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
 
         return Button {
             model.selectedIndex = isCurrent ? nil : idx
         } label: {
-            VStack(spacing: 1) {
-                Text(info.name)
-                    .font(.system(size: 11.5, weight: isCurrent || isSelected ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? Color.white
-                                     : (isCurrent ? accent : Color.primary.opacity(isPast ? 0.40 : 0.88)))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.9)
-            }
-            .frame(maxWidth: .infinity, minHeight: 26)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(isSelected ? accent.opacity(0.92)
-                          : (hover == idx ? Color.primary.opacity(0.07)
-                             : (isCurrent ? accent.opacity(0.13) : Color.clear)))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(accent.opacity(isCurrent && !isSelected ? 0.45 : 0), lineWidth: 1)
-            )
-            .contentShape(Rectangle())
+            Text(info.name)
+                .font(.system(size: 11.5,
+                              weight: isCurrent || isSelected ? .bold : .medium,
+                              design: .rounded))
+                .foregroundStyle(isSelected ? Color.white
+                                 : (isCurrent ? accent : Color.primary.opacity(isPast ? 0.42 : 0.86)))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .frame(maxWidth: .infinity, minHeight: 30)
+                .background(
+                    shape.fill(isSelected ? accent.opacity(0.92)
+                              : (hover == idx ? accent.opacity(0.22)
+                                 : accent.opacity(isCurrent ? 0.18 : 0.09)))
+                )
+                .overlay(
+                    shape.strokeBorder(accent.opacity(isCurrent && !isSelected ? 0.5 : 0), lineWidth: 1.2)
+                )
+                .shadow(color: accent.opacity(isSelected ? 0.22 : 0), radius: 3, y: 1)
+                .contentShape(shape)
         }
         .buttonStyle(.plain)
         .focusable(false)
