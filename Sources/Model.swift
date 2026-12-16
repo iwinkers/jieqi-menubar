@@ -25,6 +25,32 @@ enum UpdateStatus: Equatable {
     case failed
 }
 
+/// 面板液态玻璃浓度：系统 popover 自带毛玻璃，这里只在上面叠一层可调浓度
+enum GlassLevel: String, CaseIterable, Identifiable {
+    case clear
+    case standard
+    case frosted
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .clear: return "更通透"
+        case .standard: return "标准"
+        case .frosted: return "更磨砂"
+        }
+    }
+
+    /// 覆盖在毛玻璃上的底色浓度：0 = 纯系统毛玻璃
+    var veil: Double {
+        switch self {
+        case .clear: return 0
+        case .standard: return 0.22
+        case .frosted: return 0.46
+        }
+    }
+}
+
 @MainActor
 final class AppModel: ObservableObject {
     @Published var now: Date = Date()
@@ -61,6 +87,14 @@ final class AppModel: ObservableObject {
     private static let versionProbe = URL(
         string: "https://raw.githubusercontent.com/iwinkers/jieqi-menubar/main/build.sh")!
 
+    /// 面板玻璃浓度
+    @Published var glass: GlassLevel {
+        didSet {
+            UserDefaults.standard.set(glass.rawValue, forKey: "glassLevel")
+            onStateChange?()
+        }
+    }
+
     @Published var updateStatus: UpdateStatus = .idle
 
     var onStateChange: (() -> Void)?
@@ -71,6 +105,7 @@ final class AppModel: ObservableObject {
         let saved = UserDefaults.standard.string(forKey: "menuBarStyle") ?? MenuBarStyle.name.rawValue
         style = MenuBarStyle(rawValue: saved) ?? .name
         launchAtLogin = LaunchAtLogin.isEnabled
+        glass = GlassLevel(rawValue: UserDefaults.standard.string(forKey: "glassLevel") ?? "") ?? .clear
         let fs = UserDefaults.standard.double(forKey: "menuBarFontSize")
         menuBarFontSize = fs > 0 ? min(max(fs, Self.fontRange.lowerBound), Self.fontRange.upperBound) : 12.5
         let isz = UserDefaults.standard.double(forKey: "menuBarIconSize")
@@ -191,7 +226,8 @@ enum LaunchAtLogin {
             if let data = try? PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0) {
                 try? data.write(to: plistURL)
             }
-            run(["/bin/launchctl", "load", "-w", plistURL.path])
+            // 只写 plist：写入后立刻 load 会被 launchd 当场再拉起一个实例，菜单栏出现两个节气；
+            // 下次登录时 launchd 会自动加载这个 LaunchAgent
         } else {
             run(["/bin/launchctl", "unload", "-w", plistURL.path])
             try? FileManager.default.removeItem(at: plistURL)
