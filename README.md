@@ -2,7 +2,7 @@
 
 macOS 菜单栏二十四节气应用：菜单栏常驻当前节气，点开可看这个节气代表什么，以及**下一个节气还有多久**。纯原生 Swift + AppKit/SwiftUI，无 Dock 图标。
 
-- 当前版本：**1.0.7（build 1）**
+- 当前版本：**1.0.8（build 1）**
 - Bundle ID：`com.iwinkers.jieqi`
 - 安装路径：`/Applications/少年先生的节气.app`
 - 系统要求：macOS 13 及以上（Apple Silicon）
@@ -26,7 +26,8 @@ macOS 菜单栏二十四节气应用：菜单栏常驻当前节气，点开可�
 - 右键菜单：**检查更新**（向仓库读取 `build.sh` 里的 `VERSION` 与本地版本逐段比对，结果弹窗告知，发现新版直接打开仓库）、**开机自启**（LaunchAgent，不依赖签名状态）、**液态玻璃**（更通透 / 标准 / 更磨砂，调节面板玻璃浓度）、退出
 
 ### 外观
-- 跟随系统浅色 / 深色，面板使用系统 popover 材质（毛玻璃 + 系统 vibrancy）；右键菜单「液态玻璃」可调玻璃浓度
+- 跟随系统浅色 / 深色：面板使用系统 popover 材质（毛玻璃 + 系统 vibrancy），右键菜单「液态玻璃」可调玻璃浓度
+- 应用图标自带浅色 / 深色两套：浅色是暖米底上的小松树，深色是深炭灰底上的小松树，由系统按当前外观自动切换（Icon Composer 文档编译成 Assets.car，不靠守护进程改图标）
 - 四季配色：春青绿、夏朱红、秋金黄、冬黛蓝，贯穿进度条、三候标签与倒计时卡片
 - 面板全部使用系统字体（SF Pro / 苹方），节气名以 30pt 中等字重排大字，不再用宋体
 
@@ -46,7 +47,9 @@ bash build.sh
 产物为 `少年先生的节气.app`（arm64，最低 macOS 13，ad-hoc 签名）。
 
 - 交节时刻表是生成产物（约 3600 条数据），**不入库**：首次构建时 `build.sh` 会自动调用 `tools/gen_terms.py` 生成，需先 `pip3 install ephem`；生成后再次构建无需 Python
-- 图标由 `makeicon.swift` 现场绘制：墨绿渐变超椭圆底（主体约占画布 80%，顶部柔光 + 边缘高光 + 投影），中心是白色手写体「节气」（翩翩体 HanziPen SC，字形按墨迹包围盒居中），64px 以下自动放大字号，不需要外部素材
+- 图标是 Icon Composer 文档 `Assets/AppIcon.icon`：一个分组内两层，浅色层在深色外观隐藏、深色层在浅色外观隐藏（`hidden-specializations`），编译成 `Assets.car` 后由系统按外观挑选；构建需要 Xcode 里的 `actool`
+- 图标母版是 1024×1024 JPEG，体量在 1 MB 量级；仓库刻意不塞大二进制，`build.sh` 会先找 `Assets/icon-light.jpg` / `icon-dark.jpg`，找不到再看同名 `.b64` 文本并自动解码
+- 干净 clone 里没有母版时，构建自动回退到 `makeicon.swift` 现场绘制的备用图标（墨绿底 + 白色手写「节气」），保证 `bash build.sh` 始终能出可运行 App；正式发布的 1.0.8 用的是小松树母版
 
 ## 目录结构
 
@@ -59,9 +62,13 @@ jieqi-menubar/
 │   ├── Catalog.swift         # 24 节气的释义、三候、习俗与四季配色
 │   ├── PanelView.swift       # SwiftUI 面板
 │   └── SolarTermData.swift   # 交节时刻数据表（生成产物，不入库）
+├── Assets/
+│   ├── AppIcon.icon/         # Icon Composer 文档（浅色 / 深色两层）
+│   ├── icon-light.jpg.b64    # 浅色母版（可选，base64 文本）
+│   └── icon-dark.jpg.b64     # 深色母版（可选，base64 文本）
+├── makeicon.swift            # 备用图标绘制（无母版时使用）
 ├── tools/
 │   └── gen_terms.py          # 交节时刻生成脚本
-├── makeicon.swift            # 应用图标绘制
 ├── build.sh                  # 编译 + 打包 + 签名
 └── README.md
 ```
