@@ -78,6 +78,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         nameItem.isEnabled = false
         menu.addItem(nameItem)
         menu.addItem(.separator())
+        let check = NSMenuItem(title: "检查更新", action: #selector(checkUpdates), keyEquivalent: "")
+        check.target = self
+        menu.addItem(check)
+        let repo = NSMenuItem(title: "打开 GitHub 仓库", action: #selector(openRepo), keyEquivalent: "")
+        repo.target = self
+        menu.addItem(repo)
+        menu.addItem(.separator())
         let quit = NSMenuItem(title: "退出", action: #selector(quit), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
@@ -85,6 +92,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.menu = menu
         statusItem.button?.performClick(nil)
         statusItem.menu = nil
+    }
+
+    @objc private func checkUpdates() {
+        model.checkForUpdates()
+    }
+
+    @objc private func openRepo() {
+        NSWorkspace.shared.open(AppModel.repoURL)
     }
 
     @objc private func quit() {

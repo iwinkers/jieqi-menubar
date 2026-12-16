@@ -17,6 +17,14 @@ enum MenuBarStyle: String, CaseIterable, Identifiable {
     }
 }
 
+enum UpdateStatus: Equatable {
+    case idle          // 还没查
+    case checking
+    case upToDate      // 已是最新
+    case newer(String) // 远端发现更新版本
+    case failed
+}
+
 @MainActor
 final class AppModel: ObservableObject {
     @Published var now: Date = Date()
@@ -48,6 +56,13 @@ final class AppModel: ObservableObject {
     static let fontRange: ClosedRange<Double> = 10...17
     static let iconRange: ClosedRange<Double> = 10...20
 
+    /// 仓库地址（检查更新 / 下载新版）
+    static let repoURL = URL(string: "https://github.com/iwinkers/jieqi-menubar")!
+    private static let versionProbe = URL(
+        string: "https://raw.githubusercontent.com/iwinkers/jieqi-menubar/main/build.sh")!
+
+    @Published var updateStatus: UpdateStatus = .idle
+
     var onStateChange: (() -> Void)?
 
     private var ticker: Timer?
@@ -60,6 +75,52 @@ final class AppModel: ObservableObject {
         menuBarFontSize = fs > 0 ? min(max(fs, Self.fontRange.lowerBound), Self.fontRange.upperBound) : 12.5
         let isz = UserDefaults.standard.double(forKey: "menuBarIconSize")
         menuBarIconSize = isz > 0 ? min(max(isz, Self.iconRange.lowerBound), Self.iconRange.upperBound) : 15
+    }
+
+    var currentVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
+    }
+
+    /// 向仓库拉一次 build.sh，读出里面的 VERSION 作为线上版本
+    func checkForUpdates() {
+        guard updateStatus != .checking else { return }
+        updateStatus = .checking
+        var request = URLRequest(url: Self.versionProbe)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.timeoutInterval = 12
+        URLSession.shared.dataTask(with: request) { [weak self] data, _, _ in
+            var remote: String?
+            if let data, let text = String(data: data, encoding: .utf8),
+               let head = text.range(of: "VERSION=\"") {
+                let rest = text[head.upperBound...]
+                if let end = rest.firstIndex(of: "\"") {
+                    let value = String(rest[..<end]).trimmingCharacters(in: .whitespaces)
+                    remote = value.isEmpty ? nil : value
+                }
+            }
+            Task { @MainActor in
+                guard let self else { return }
+                if let remote {
+                    self.updateStatus = Self.isNewer(remote, than: self.currentVersion)
+                        ? .newer(remote) : .upToDate
+                } else {
+                    self.updateStatus = .failed
+                }
+            }
+        }.resume()
+    }
+
+    static func isNewer(_ candidate: String, than current: String) -> Bool {
+        func parts(_ s: String) -> [Int] {
+            s.split(whereSeparator: { $0 == "." || $0 == "-" }).map { Int($0) ?? 0 }
+        }
+        let a = parts(candidate), b = parts(current)
+        for i in 0..<max(a.count, b.count) {
+            let l = i < a.count ? a[i] : 0
+            let r = i < b.count ? b[i] : 0
+            if l != r { return l > r }
+        }
+        return false
     }
 
     var snapshot: (current: TermMoment, next: TermMoment)? {
