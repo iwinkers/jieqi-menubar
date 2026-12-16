@@ -28,6 +28,7 @@ struct PanelView: View {
         .padding(.top, 14)
         .padding(.bottom, 10)
         .frame(width: 372)
+        .background(Color(nsColor: .windowBackgroundColor).opacity(model.glass.veil))
         .onAppear { model.startTicking() }
         .onDisappear { model.stopTicking() }
     }
