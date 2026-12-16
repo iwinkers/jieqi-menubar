@@ -9,6 +9,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = AppModel()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // 单实例：开机自启或手动重复打开时，launchd 可能再拉一份，这里让后来的直接退出
+        if let bundleID = Bundle.main.bundleIdentifier {
+            let me = ProcessInfo.processInfo.processIdentifier
+            let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+                .filter { $0.processIdentifier != me }
+            if let other = others.first {
+                other.activate(options: [])
+                NSApp.terminate(nil)
+                return
+            }
+        }
+
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
             button.target = self
@@ -85,6 +97,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         login.target = self
         login.state = model.launchAtLogin ? .on : .off
         menu.addItem(login)
+        let glassItem = NSMenuItem(title: "液态玻璃", action: nil, keyEquivalent: "")
+        let glassMenu = NSMenu()
+        for level in GlassLevel.allCases {
+            let item = NSMenuItem(title: level.label, action: #selector(setGlass(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = level.rawValue
+            item.state = model.glass == level ? .on : .off
+            glassMenu.addItem(item)
+        }
+        glassItem.submenu = glassMenu
+        menu.addItem(glassItem)
         menu.addItem(.separator())
         let quit = NSMenuItem(title: "退出", action: #selector(quit), keyEquivalent: "q")
         quit.target = self
@@ -114,6 +137,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func toggleLaunchAtLogin() {
         model.launchAtLogin.toggle()
+    }
+
+    @objc private func setGlass(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let level = GlassLevel(rawValue: raw) else { return }
+        model.glass = level
     }
 
     private func inform(_ text: String) {
