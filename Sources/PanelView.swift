@@ -357,85 +357,8 @@ struct PanelView: View {
         HStack(spacing: 8) {
             stylePicker
             Spacer(minLength: 0)
-            updateButton
-            iconButton(symbol: "power", active: model.launchAtLogin,
-                       hint: model.launchAtLogin ? "已设为开机自启，点击关闭" : "开机自启") {
-                model.launchAtLogin.toggle()
-            }
-            iconButton(symbol: "xmark", active: false, hint: "退出节气") {
-                NSApp.terminate(nil)
-            }
         }
         .padding(.top, 10)
-    }
-
-    // MARK: - 检查更新
-
-    private var updateLabel: String {
-        switch model.updateStatus {
-        case .idle: return "检查更新"
-        case .checking: return "检查中…"
-        case .upToDate: return "已是最新"
-        case .newer(let v): return "新版 \(v)"
-        case .failed: return "检查失败"
-        }
-    }
-
-    private var updateSymbol: String {
-        switch model.updateStatus {
-        case .idle: return "arrow.triangle.2.circlepath"
-        case .checking: return "clock"
-        case .upToDate: return "checkmark"
-        case .newer: return "arrow.down.circle"
-        case .failed: return "exclamationmark.triangle"
-        }
-    }
-
-    private var updateTint: Color {
-        switch model.updateStatus {
-        case .newer: return Color.accentColor
-        case .upToDate: return Color.secondary
-        case .failed: return Color.orange
-        default: return Color.secondary
-        }
-    }
-
-    private var updateHelp: String {
-        switch model.updateStatus {
-        case .idle: return "检查更新（读取 GitHub 仓库版本号）"
-        case .checking: return "正在查询远端版本…"
-        case .upToDate: return "当前 \(model.currentVersion) 已是最新版本"
-        case .newer(let v): return "发现 \(v)，点击打开仓库下载"
-        case .failed: return "查询失败，点击重试"
-        }
-    }
-
-    private var updateButton: some View {
-        Button {
-            switch model.updateStatus {
-            case .newer: NSWorkspace.shared.open(AppModel.repoURL)
-            case .checking: break
-            default: model.checkForUpdates()
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: updateSymbol)
-                    .font(.system(size: 8.5, weight: .semibold))
-                Text(updateLabel)
-                    .font(.system(size: 9.5, weight: .medium))
-            }
-            .foregroundStyle(updateTint)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3.5)
-            .background(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(Color.primary.opacity(0.06))
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .focusable(false)
-        .help(updateHelp)
     }
 
     private var stylePicker: some View {
@@ -461,21 +384,5 @@ struct PanelView: View {
             RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .fill(Color.primary.opacity(0.05))
         )
-    }
-
-    private func iconButton(symbol: String, active: Bool, hint: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(active ? Color.white : Color.secondary)
-                .frame(width: 20, height: 20)
-                .background(
-                    Circle().fill(active ? Color.accentColor : Color.primary.opacity(0.06))
-                )
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .focusable(false)
-        .help(hint)
     }
 }
