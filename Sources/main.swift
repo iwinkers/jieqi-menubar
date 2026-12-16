@@ -90,6 +90,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         nameItem.isEnabled = false
         menu.addItem(nameItem)
         menu.addItem(.separator())
+        // 显示样式
+        let styleItem = NSMenuItem(title: "显示样式", action: nil, keyEquivalent: "")
+        let styleMenu = NSMenu()
+        for option in MenuBarStyle.allCases {
+            let item = NSMenuItem(title: option.label, action: #selector(setStyle(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = option.rawValue
+            item.state = model.style == option ? .on : .off
+            styleMenu.addItem(item)
+        }
+        styleItem.submenu = styleMenu
+        menu.addItem(styleItem)
+
+        // 菜单栏大小
+        let sizeItem = NSMenuItem(title: "菜单栏大小", action: nil, keyEquivalent: "")
+        let sizeMenu = NSMenu()
+        let fontLabel = NSMenuItem(title: String(format: "字号 %.1f", model.menuBarFontSize), action: nil, keyEquivalent: "")
+        fontLabel.isEnabled = false
+        sizeMenu.addItem(fontLabel)
+        sizeMenu.addItem(stepItem("增大字号", #selector(biggerFont),
+                                  model.menuBarFontSize < AppModel.fontRange.upperBound - 0.001))
+        sizeMenu.addItem(stepItem("减小字号", #selector(smallerFont),
+                                  model.menuBarFontSize > AppModel.fontRange.lowerBound + 0.001))
+        sizeMenu.addItem(.separator())
+        let iconLabel = NSMenuItem(title: String(format: "图标 %.0f", model.menuBarIconSize), action: nil, keyEquivalent: "")
+        iconLabel.isEnabled = false
+        sizeMenu.addItem(iconLabel)
+        sizeMenu.addItem(stepItem("放大图标", #selector(biggerIcon),
+                                  model.menuBarIconSize < AppModel.iconRange.upperBound - 0.001))
+        sizeMenu.addItem(stepItem("缩小图标", #selector(smallerIcon),
+                                  model.menuBarIconSize > AppModel.iconRange.lowerBound + 0.001))
+        sizeItem.submenu = sizeMenu
+        menu.addItem(sizeItem)
+        menu.addItem(.separator())
+
         let check = NSMenuItem(title: "检查更新", action: #selector(checkUpdates), keyEquivalent: "")
         check.target = self
         menu.addItem(check)
@@ -116,6 +151,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.menu = menu
         statusItem.button?.performClick(nil)
         statusItem.menu = nil
+    }
+
+    private func stepItem(_ title: String, _ action: Selector, _ enabled: Bool) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.target = self
+        item.isEnabled = enabled
+        return item
+    }
+
+    @objc private func setStyle(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let style = MenuBarStyle(rawValue: raw) else { return }
+        model.style = style
+    }
+
+    @objc private func biggerFont() {
+        model.menuBarFontSize = min(AppModel.fontRange.upperBound, model.menuBarFontSize + 0.5)
+    }
+
+    @objc private func smallerFont() {
+        model.menuBarFontSize = max(AppModel.fontRange.lowerBound, model.menuBarFontSize - 0.5)
+    }
+
+    @objc private func biggerIcon() {
+        model.menuBarIconSize = min(AppModel.iconRange.upperBound, model.menuBarIconSize + 1)
+    }
+
+    @objc private func smallerIcon() {
+        model.menuBarIconSize = max(AppModel.iconRange.lowerBound, model.menuBarIconSize - 1)
     }
 
     @objc private func checkUpdates() {
