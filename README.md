@@ -2,7 +2,7 @@
 
 macOS 菜单栏二十四节气应用：菜单栏常驻当前节气，点开可看这个节气代表什么，以及**下一个节气还有多久**。纯原生 Swift + AppKit/SwiftUI，无 Dock 图标。
 
-- 当前版本：**1.0.12（build 1）**
+- 当前版本：**1.0.13（build 1）**
 - Bundle ID：`com.iwinkers.jieqi`
 - 安装路径：`/Applications/少年先生的节气.app`
 - 系统要求：macOS 13 及以上（Apple Silicon）
@@ -27,9 +27,9 @@ macOS 菜单栏二十四节气应用：菜单栏常驻当前节气，点开可�
 ### 右键菜单
 - **显示样式**：节气名 / 倒计时 / 仅图标，当前项打勾
 - **菜单栏大小**：顶部显示当前字号 / 图标值，下面「增大字号」「减小字号」（±0.5）、「放大图标」「缩小图标」（±1），到边界自动变灰
-- **检查更新**：向仓库读取 `build.sh` 里的 `VERSION` 与本地版本逐段比对；发现新版时再去读最新 Release 的附件，找到 `.dmg` 就在浏览器里直接开始下载安装包，没有附件才退回打开仓库页面
 - **开机自启**：写 LaunchAgent，不依赖签名状态，勾选即启用；已做单实例守卫，不会在菜单栏出现两份图标
 - **液态玻璃**：更通透 / 标准 / 更磨砂，调节面板玻璃浓度
+- **检查更新 / 版本号**：菜单顺序是「液态玻璃 → 检查更新 → 版本 x.y.z（只读）→ 退出」，版本号从 Info.plist 读取，紧贴退出上方
 - **退出**
 
 ### 外观
@@ -58,7 +58,7 @@ bash build.sh
 - 交节时刻表是生成产物（约 3600 条数据），**不入库**：首次构建时 `build.sh` 会自动调用 `tools/gen_terms.py` 生成，需先 `pip3 install ephem`；生成后再次构建无需 Python
 - 图标是 Icon Composer 文档 `Assets/AppIcon.icon`：一个分组内两层，浅色层在深色外观隐藏、深色层在浅色外观隐藏（`hidden-specializations`），编译成 `Assets.car` 后由系统按外观挑选；构建需要 Xcode 里的 `actool`
 - 图标母版是 1024×1024 JPEG，体量在 1 MB 量级；仓库刻意不塞大二进制，`build.sh` 会先找 `Assets/icon-light.jpg` / `icon-dark.jpg`，找不到再看同名 `.b64` 文本并自动解码
-- 干净 clone 里没有母版时，构建自动回退到 `makeicon.swift` 现场绘制的备用图标（墨绿底 + 白色手写「节气」），保证 `bash build.sh` 始终能出可运行 App；正式发布的 1.0.12 用的是小松树母版
+- 干净 clone 里没有母版时，构建自动回退到 `makeicon.swift` 现场绘制的备用图标（墨绿底 + 白色手写「节气」），保证 `bash build.sh` 始终能出可运行 App；正式发布的 1.0.13 用的是小松树母版
 
 ## 目录结构
 
@@ -90,6 +90,9 @@ jieqi-menubar/
 
 # 指定选中的节气（0 = 小寒 … 23 = 冬至）
 JIEQI_SELECT=5 ./少年先生的节气.app/Contents/MacOS/少年先生的节气 --render /tmp/panel.png
+
+# 打印右键菜单结构（核对顺序与文案）
+./少年先生的节气.app/Contents/MacOS/少年先生的节气 --dump-menu
 ```
 
 ## 发布新版本
