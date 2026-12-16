@@ -55,7 +55,7 @@ func textPath(_ font: NSFont, gap: CGFloat) -> CGPath {
     return out
 }
 
-// MARK: - 图标：宣纸底 + 苹方「节气」+ 朱红横线
+// MARK: - 图标：墨绿底 + 手写体「节气」（白）
 
 func makeIcon(pixels: CGFloat) -> NSImage {
     let s = pixels
@@ -73,9 +73,9 @@ func makeIcon(pixels: CGFloat) -> NSImage {
     ctx.saveGState()
     ctx.setShadow(offset: CGSize(width: 0, height: -s * 0.010),
                   blur: s * 0.019,
-                  color: NSColor.black.withAlphaComponent(0.20).cgColor)
+                  color: NSColor.black.withAlphaComponent(0.22).cgColor)
     ctx.addPath(shape)
-    ctx.setFillColor(rgb(0xF2EADB))
+    ctx.setFillColor(rgb(0x3E6B33))
     ctx.fillPath()
     ctx.restoreGState()
 
@@ -83,66 +83,43 @@ func makeIcon(pixels: CGFloat) -> NSImage {
     ctx.addPath(shape)
     ctx.clip()
 
-    // 宣纸底：暖白渐变
-    ctx.drawLinearGradient(gradient([rgb(0xFEFCF7), rgb(0xF7F0E4), rgb(0xEDE3D2)], [0, 0.5, 1]),
+    // 墨绿底：上浅下深的绿，接近系统绿色调
+    ctx.drawLinearGradient(gradient([rgb(0x56853F), rgb(0x3B6630), rgb(0x2B4E24)], [0, 0.55, 1]),
                            start: CGPoint(x: body.midX, y: body.maxY),
                            end: CGPoint(x: body.midX, y: body.minY),
                            options: [])
 
-    // 纸纤维颗粒：小尺寸下会糊成噪点，只在 128px 以上绘制
-    if s >= 128 {
-        var seed: UInt64 = 20261216
-        func rnd() -> CGFloat {
-            seed = seed &* 6364136223846793005 &+ 1442695040888963407
-            return CGFloat(seed >> 33) / CGFloat(1 << 31)
-        }
-        let count = Int(2600 * (s / 512) * (s / 512))
-        let dot = max(1, s * 0.0032)
-        ctx.setFillColor(rgb(0x8A7A5E, 0.05))
-        for _ in 0..<count {
-            let x = body.minX + rnd() * body.width
-            let y = body.minY + rnd() * body.height
-            ctx.fill(CGRect(x: x, y: y, width: dot, height: dot))
-        }
-    }
-
-    // 边角暗角，压出纸的厚度
-    ctx.drawRadialGradient(gradient([rgb(0xC7B394, 0), rgb(0xC7B394, 0.20)], [0.55, 1]),
-                           startCenter: CGPoint(x: body.midX, y: body.midY),
+    // 顶部柔光，压出体积感
+    ctx.drawRadialGradient(gradient([rgb(0xFFFFFF, 0.10), rgb(0xFFFFFF, 0)], [0, 1]),
+                           startCenter: CGPoint(x: body.midX, y: body.maxY - body.height * 0.12),
                            startRadius: 0,
-                           endCenter: CGPoint(x: body.midX, y: body.midY),
-                           endRadius: body.width * 0.78,
+                           endCenter: CGPoint(x: body.midX, y: body.maxY - body.height * 0.12),
+                           endRadius: body.width * 0.72,
                            options: [.drawsAfterEndLocation])
 
-    // MARK: 文字与横线：整体作为一个色块垂直居中
+    // MARK: 文字：手写体「节气」，按墨迹包围盒居中
 
     let compact = s <= 64
-    let fontSize = body.width * (compact ? 0.44 : 0.42)
-    let font = ["PingFangSC-Semibold", "PingFangSC-Medium", "HiraginoSansGB-W6", "STHeitiSC-Medium"]
+    let fontSize = body.width * (compact ? 0.50 : 0.46)
+    let font = ["HanziPenSC-W5", "HanziPenSC-W3", "HannotateSC-W5", "STXingkaiSC-Bold", "PingFangSC-Semibold"]
         .compactMap { NSFont(name: $0, size: fontSize) }
         .first ?? NSFont.boldSystemFont(ofSize: fontSize)
 
-    let glyphs = textPath(font, gap: fontSize * 0.05)
+    let glyphs = textPath(font, gap: fontSize * 0.045)
     let ink = glyphs.boundingBoxOfPath
+    // 手写体字面上重下轻，视觉重心略上移
+    let centerY = body.midY - ink.height * 0.015
+    var shift = CGAffineTransform(translationX: body.midX - ink.midX, y: centerY - ink.midY)
 
-    let barHeight = s * 0.013
-    let barWidth = body.width * 0.30
-    let barGap = ink.height * 0.20
-    let blockHeight = ink.height + barGap + barHeight
-    // 视觉重心略低于几何中心，抵消字形上重下轻
-    let centerY = body.midY - blockHeight * 0.01
-    let inkTopY = centerY + blockHeight / 2
-
-    var shift = CGAffineTransform(translationX: body.midX - ink.midX, y: inkTopY - ink.maxY)
+    // 字下面一层极淡的暗影，避免纯白糊在绿底上发飘
+    ctx.saveGState()
+    ctx.setShadow(offset: CGSize(width: 0, height: -s * 0.004),
+                  blur: s * 0.010,
+                  color: NSColor.black.withAlphaComponent(0.18).cgColor)
     ctx.addPath(glyphs.copy(using: &shift)!)
-    ctx.setFillColor(rgb(0x211F1B))
+    ctx.setFillColor(rgb(0xFFFFFF))
     ctx.fillPath()
-
-    // 朱红横线
-    let barRect = CGRect(x: body.midX - barWidth / 2, y: inkTopY - blockHeight, width: barWidth, height: barHeight)
-    ctx.setFillColor(rgb(0xB33A2B, 0.90))
-    ctx.addPath(CGPath(roundedRect: barRect, cornerWidth: barHeight / 2, cornerHeight: barHeight / 2, transform: nil))
-    ctx.fillPath()
+    ctx.restoreGState()
 
     // 边缘高光圈：顶亮底暗，模拟玻璃折射
     let inset = body.insetBy(dx: s * 0.0042, dy: s * 0.0042)
@@ -152,7 +129,7 @@ func makeIcon(pixels: CGFloat) -> NSImage {
     ctx.saveGState()
     ctx.addPath(ring)
     ctx.clip(using: .evenOdd)
-    ctx.drawLinearGradient(gradient([rgb(0xFFFFFF, 0.85), rgb(0xFFFFFF, 0.05), rgb(0x8A7A5E, 0.12)], [0, 0.45, 1]),
+    ctx.drawLinearGradient(gradient([rgb(0xFFFFFF, 0.55), rgb(0xFFFFFF, 0.04), rgb(0x0E2410, 0.16)], [0, 0.45, 1]),
                            start: CGPoint(x: body.midX, y: body.maxY),
                            end: CGPoint(x: body.midX, y: body.minY),
                            options: [])
