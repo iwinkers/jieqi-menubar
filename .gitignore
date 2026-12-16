@@ -13,3 +13,6 @@ releases/
 # Python
 __pycache__/
 *.pyc
+
+# 图标母版解码产物（仓库只存 .b64 文本）
+Assets/*.jpg
