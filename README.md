@@ -2,7 +2,7 @@
 
 macOS 菜单栏二十四节气应用：菜单栏常驻当前节气，点开可看这个节气代表什么，以及**下一个节气还有多久**。纯原生 Swift + AppKit/SwiftUI，无 Dock 图标。
 
-- 当前版本：**1.0.10（build 1）**
+- 当前版本：**1.0.11（build 1）**
 - Bundle ID：`com.iwinkers.jieqi`
 - 安装路径：`/Applications/少年先生的节气.app`
 - 系统要求：macOS 13 及以上（Apple Silicon）
@@ -36,7 +36,8 @@ macOS 菜单栏二十四节气应用：菜单栏常驻当前节气，点开可�
 - 跟随系统浅色 / 深色：面板使用系统 popover 材质（毛玻璃 + 系统 vibrancy），右键菜单「液态玻璃」可调玻璃浓度
 - 应用图标自带浅色 / 深色两套：浅色是暖米底上的小松树，深色是深炭灰底上的小松树，由系统按当前外观自动切换（Icon Composer 文档编译成 Assets.car，不靠守护进程改图标）
 - 四季配色：春青绿、夏朱红、秋金黄、冬黛蓝，贯穿进度条、三候标签与倒计时卡片
-- 面板全部使用系统字体（SF Pro / 苹方），节气名以 30pt 中等字重排大字，不再用宋体
+- 面板走可爱风：圆体字（SF Rounded）、季节表情圆形贴纸、淡彩胶囊、进度条末端一颗小圆点、下一个节气用虚线圆角卡、二十四节气格子按四季上淡彩色，深色模式自动把季节色调亮一档
+- 面板全部使用系统字体（SF Rounded / 苹方），节气名以 30pt 粗圆体排大字，不再用宋体
 
 ## 数据来源
 
@@ -56,7 +57,7 @@ bash build.sh
 - 交节时刻表是生成产物（约 3600 条数据），**不入库**：首次构建时 `build.sh` 会自动调用 `tools/gen_terms.py` 生成，需先 `pip3 install ephem`；生成后再次构建无需 Python
 - 图标是 Icon Composer 文档 `Assets/AppIcon.icon`：一个分组内两层，浅色层在深色外观隐藏、深色层在浅色外观隐藏（`hidden-specializations`），编译成 `Assets.car` 后由系统按外观挑选；构建需要 Xcode 里的 `actool`
 - 图标母版是 1024×1024 JPEG，体量在 1 MB 量级；仓库刻意不塞大二进制，`build.sh` 会先找 `Assets/icon-light.jpg` / `icon-dark.jpg`，找不到再看同名 `.b64` 文本并自动解码
-- 干净 clone 里没有母版时，构建自动回退到 `makeicon.swift` 现场绘制的备用图标（墨绿底 + 白色手写「节气」），保证 `bash build.sh` 始终能出可运行 App；正式发布的 1.0.10 用的是小松树母版
+- 干净 clone 里没有母版时，构建自动回退到 `makeicon.swift` 现场绘制的备用图标（墨绿底 + 白色手写「节气」），保证 `bash build.sh` 始终能出可运行 App；正式发布的 1.0.11 用的是小松树母版
 
 ## 目录结构
 
