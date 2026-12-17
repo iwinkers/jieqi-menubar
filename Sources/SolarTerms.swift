@@ -88,6 +88,15 @@ enum Fmt {
         return "\(seconds) 秒"
     }
 
+    /// 面板用的天级差：按日历天数算，像「还有 4 天」，不再逐分逐秒跳
+    static func days(to target: Date, from reference: Date) -> String {
+        let cal = Calendar.current
+        let d = cal.dateComponents([.day],
+                                   from: cal.startOfDay(for: reference),
+                                   to: cal.startOfDay(for: target)).day ?? 0
+        return "\(max(1, abs(d))) 天"
+    }
+
     /// 菜单栏用的短倒计时
     static func shortCountdown(_ interval: TimeInterval) -> String {
         let total = max(0, Int(interval))

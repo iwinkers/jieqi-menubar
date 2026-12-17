@@ -246,18 +246,21 @@ final class AppModel: ObservableObject {
         ticker = t
     }
 
-    /// 下一次需要刷新面板的时刻：最后一小时内按秒，其余按下一分钟整点
+    /// 面板文案只到「天」，所以只在跨天（第 N 天 / 还有 N 天）、交节、过零点（「今天」标记）时醒一次
     private func nextTickInterval(from reference: Date) -> TimeInterval {
-        guard let snap = snapshot else { return 60 }
-        var deadline = snap.next.date
-        if let focus = focused, !focus.isCurrent, focus.moment.date < deadline {
-            deadline = focus.moment.date
+        guard let snap = snapshot else { return 3600 }
+        var points: [Date] = [snap.next.date]
+        let elapsed = reference.timeIntervalSince(snap.current.date)
+        if elapsed >= 0 {
+            let n = (elapsed / 86400).rounded(.down) + 1
+            points.append(snap.current.date.addingTimeInterval(n * 86400))
         }
-        let remain = deadline.timeIntervalSince(reference)
-        if remain > 0, remain <= 3600 { return 1 }
-        let seconds = reference.timeIntervalSince1970
-        let nextMinute = (seconds / 60).rounded(.up) * 60
-        return max(0.25, nextMinute - seconds + 0.02)
+        if let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: reference),
+           let midnight = Calendar.current.date(bySettingHour: 0, minute: 0, second: 5, of: tomorrow) {
+            points.append(midnight)
+        }
+        let next = points.filter { $0 > reference }.min() ?? reference.addingTimeInterval(3600)
+        return max(0.5, next.timeIntervalSince(reference) + 0.2)
     }
 
     func menuBarTitle() -> String {

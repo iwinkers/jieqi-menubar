@@ -135,11 +135,11 @@ struct PanelView: View {
                         .font(.system(size: 11.5, weight: .medium, design: .rounded))
                         .foregroundStyle(.secondary)
                 } else if focus.moment.date > model.now {
-                    Text("还有 \(Fmt.countdown(focus.moment.date.timeIntervalSince(model.now)))")
+                    Text("还有 \(Fmt.days(to: focus.moment.date, from: model.now))")
                         .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                         .foregroundStyle(accent)
                 } else {
-                    Text("已过 \(Fmt.countdown(model.now.timeIntervalSince(focus.moment.date)))")
+                    Text("已过 \(Fmt.days(to: model.now, from: focus.moment.date))")
                         .font(.system(size: 11.5, weight: .medium, design: .rounded))
                         .foregroundStyle(.secondary)
                 }
@@ -237,7 +237,7 @@ struct PanelView: View {
                         .background(Capsule().fill(accent))
                 }
                 Spacer(minLength: 0)
-                Text(Fmt.point(next.date, reference: model.now))
+                Text(Fmt.dayOnly(next.date, reference: model.now))
                     .font(.system(size: 10.5, weight: .medium, design: .rounded))
                     .foregroundStyle(.secondary)
             }
@@ -245,7 +245,7 @@ struct PanelView: View {
                 Text("还有")
                     .font(.system(size: 11, design: .rounded))
                     .foregroundStyle(.secondary)
-                Text(Fmt.countdown(remain))
+                Text(Fmt.days(to: next.date, from: model.now))
                     .font(.system(size: 17, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(accent)
