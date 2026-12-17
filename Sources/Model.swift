@@ -212,20 +212,52 @@ final class AppModel: ObservableObject {
         return (snap.current, true)
     }
 
+    /// 面板打开时才走节拍。面板里 天/小时/分 级别的倒计时按分钟对齐即可，
+    /// 只有最后一小时内文案会显示秒，这时才逐秒刷新，省掉 59/60 的无谓重绘。
     func startTicking() {
-        ticker?.invalidate()
-        now = Date()
-        let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            Task { @MainActor in self.now = Date() }
-        }
-        RunLoop.main.add(t, forMode: .common)
-        ticker = t
+        scheduleTick()
     }
 
     func stopTicking() {
         ticker?.invalidate()
         ticker = nil
+    }
+
+    /// 面板重新出现 / 唤醒后立即对一次时
+    func resync() {
+        now = Date()
+        if ticker != nil { scheduleTick() }
+    }
+
+    private func scheduleTick() {
+        ticker?.invalidate()
+        now = Date()
+        let interval = nextTickInterval(from: now)
+        let t = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            Task { @MainActor in
+                self.now = Date()
+                self.scheduleTick()
+            }
+        }
+        // 给系统留合并唤醒的余地，别让每一次都精确到毫秒踩点
+        t.tolerance = min(1.0, interval * 0.1)
+        RunLoop.main.add(t, forMode: .common)
+        ticker = t
+    }
+
+    /// 下一次需要刷新面板的时刻：最后一小时内按秒，其余按下一分钟整点
+    private func nextTickInterval(from reference: Date) -> TimeInterval {
+        guard let snap = snapshot else { return 60 }
+        var deadline = snap.next.date
+        if let focus = focused, !focus.isCurrent, focus.moment.date < deadline {
+            deadline = focus.moment.date
+        }
+        let remain = deadline.timeIntervalSince(reference)
+        if remain > 0, remain <= 3600 { return 1 }
+        let seconds = reference.timeIntervalSince1970
+        let nextMinute = (seconds / 60).rounded(.up) * 60
+        return max(0.25, nextMinute - seconds + 0.02)
     }
 
     func menuBarTitle() -> String {

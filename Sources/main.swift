@@ -2,10 +2,12 @@ import AppKit
 import SwiftUI
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var statusItem: NSStatusItem!
     private let popover = NSPopover()
-    private var ticker: Timer?
+    private var menuTicker: Timer?
+    private var cachedSymbolName: String?
+    private var cachedSymbolSize: Double?
     let model = AppModel()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -30,16 +32,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         popover.behavior = .transient
         popover.animates = true
+        popover.delegate = self
 
         model.onStateChange = { [weak self] in self?.refreshMenuBar() }
         refreshMenuBar()
 
-        // 每 30 秒校时一次，跨节自动换名
-        let t = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.model.now = Date(); self?.refreshMenuBar() }
+        // 不再每 30 秒空转：只在下一次「菜单栏文字真会变」的时刻醒一次
+        scheduleMenuBarRefresh()
+
+        // 睡眠期间定时器不走，唤醒后立刻补一次，别让菜单栏停在旧文字上
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.model.resync()
+                self.refreshMenuBar()
+                self.scheduleMenuBarRefresh()
+            }
         }
-        RunLoop.main.add(t, forMode: .common)
-        ticker = t
 
         if CommandLine.arguments.contains("--demo") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
@@ -48,17 +59,68 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// 下一次菜单栏需要重画的时间点：节气名/图标只在交节时变，
+    /// 倒计时则按当前显示单位（天/小时/分）各自的进位点对齐。
+    private func nextMenuBarInterval() -> TimeInterval {
+        let reference = Date()
+        model.now = reference
+        guard let snap = model.snapshot else { return 3600 }
+        let remain = snap.next.date.timeIntervalSince(reference)
+        switch model.style {
+        case .icon, .name:
+            return max(1, remain + 0.5)
+        case .countdown:
+            let period: Double = remain >= 86400 ? 86400 : (remain >= 3600 ? 3600 : 60)
+            let rest = remain.truncatingRemainder(dividingBy: period)
+            return max(0.5, rest + 0.05)
+        }
+    }
+
+    private func scheduleMenuBarRefresh() {
+        menuTicker?.invalidate()
+        let interval = nextMenuBarInterval()
+        let t = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.refreshMenuBar()
+                self.scheduleMenuBarRefresh()
+            }
+        }
+        t.tolerance = min(5, max(0.5, interval * 0.02))
+        RunLoop.main.add(t, forMode: .common)
+        menuTicker = t
+    }
+
+    // 面板关掉就彻底停掉节拍：不靠 SwiftUI 的 onDisappear 兜底，
+    // 避免面板已经收起、定时器还在后台一秒一跳
+    func popoverWillShow(_ notification: Notification) {
+        model.startTicking()
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        model.stopTicking()
+    }
+
     private func refreshMenuBar() {
         guard let button = statusItem.button else { return }
         model.now = Date()
         let snap = model.snapshot
-        let symbol = NSImage.SymbolConfiguration(pointSize: model.menuBarIconSize, weight: .regular)
-        button.image = NSImage(systemSymbolName: snap?.current.info.season.symbol ?? "circle.dashed",
-                               accessibilityDescription: "节气")?
-            .withSymbolConfiguration(symbol)
-        button.image?.isTemplate = true
-        button.title = model.menuBarTitle()
-        button.font = .systemFont(ofSize: model.menuBarFontSize, weight: .regular)
+        // 图标按「节气 → 季节符号 + 尺寸」缓存，没换季节就不重新生成位图
+        let symbolName = snap?.current.info.season.symbol ?? "circle.dashed"
+        if symbolName != cachedSymbolName || model.menuBarIconSize != cachedSymbolSize {
+            let config = NSImage.SymbolConfiguration(pointSize: model.menuBarIconSize, weight: .regular)
+            let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "节气")?
+                .withSymbolConfiguration(config)
+            image?.isTemplate = true
+            button.image = image
+            cachedSymbolName = symbolName
+            cachedSymbolSize = model.menuBarIconSize
+        }
+        // 文字没变就别碰状态栏，避免无谓的重新排版
+        let title = model.menuBarTitle()
+        if button.title != title { button.title = title }
+        let font = NSFont.systemFont(ofSize: model.menuBarFontSize, weight: .regular)
+        if button.font?.pointSize != font.pointSize { button.font = font }
     }
 
     @objc private func handleClick() {

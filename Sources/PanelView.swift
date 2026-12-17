@@ -301,25 +301,8 @@ struct PanelView: View {
         return Button {
             model.selectedIndex = isCurrent ? nil : idx
         } label: {
-            Text(info.name)
-                .font(.system(size: 11.5,
-                              weight: isCurrent || isSelected ? .bold : .medium,
-                              design: .rounded))
-                .foregroundStyle(isSelected ? Color.white
-                                 : (isCurrent ? accent : Color.primary.opacity(isPast ? 0.42 : 0.86)))
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-                .frame(maxWidth: .infinity, minHeight: 30)
-                .background(
-                    shape.fill(isSelected ? accent.opacity(0.92)
-                              : (hover == idx ? accent.opacity(0.22)
-                                 : accent.opacity(isCurrent ? 0.18 : 0.09)))
-                )
-                .overlay(
-                    shape.strokeBorder(accent.opacity(isCurrent && !isSelected ? 0.5 : 0), lineWidth: 1.2)
-                )
-                .shadow(color: accent.opacity(isSelected ? 0.22 : 0), radius: 3, y: 1)
-                .contentShape(shape)
+            cellLabel(idx: idx, info: info, isCurrent: isCurrent, isSelected: isSelected,
+                      isPast: isPast, accent: accent, shape: shape)
         }
         .buttonStyle(.plain)
         .focusable(false)
@@ -327,5 +310,36 @@ struct PanelView: View {
             if inside { hover = idx } else if hover == idx { hover = nil }
         }
         .help(date.map { "\(info.name) · \(Fmt.point($0, reference: model.now))" } ?? info.name)
+    }
+
+    /// 只有选中的格子才叠投影：24 格每格都挂一层阴影，
+    /// 每次重绘都要多做 24 次合成，纯属白烧电
+    @ViewBuilder
+    private func cellLabel(idx: Int, info: TermInfo, isCurrent: Bool, isSelected: Bool,
+                           isPast: Bool, accent: Color, shape: RoundedRectangle) -> some View {
+        let label = Text(info.name)
+            .font(.system(size: 11.5,
+                          weight: isCurrent || isSelected ? .bold : .medium,
+                          design: .rounded))
+            .foregroundStyle(isSelected ? Color.white
+                             : (isCurrent ? accent : Color.primary.opacity(isPast ? 0.42 : 0.86)))
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+            .frame(maxWidth: .infinity, minHeight: 30)
+            .background(
+                shape.fill(isSelected ? accent.opacity(0.92)
+                          : (hover == idx ? accent.opacity(0.22)
+                             : accent.opacity(isCurrent ? 0.18 : 0.09)))
+            )
+            .overlay(
+                shape.strokeBorder(accent.opacity(isCurrent && !isSelected ? 0.5 : 0), lineWidth: 1.2)
+            )
+            .contentShape(shape)
+
+        if isSelected {
+            label.shadow(color: accent.opacity(0.22), radius: 3, y: 1)
+        } else {
+            label
+        }
     }
 }
