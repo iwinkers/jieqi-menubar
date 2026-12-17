@@ -126,7 +126,7 @@ struct PanelView: View {
             }
 
             HStack(spacing: 6) {
-                Text(Fmt.point(focus.moment.date, reference: model.now))
+                Text(Fmt.lunar(focus.isCurrent ? model.now : focus.moment.date))
                     .font(.system(size: 11.5, weight: .medium, design: .rounded))
                     .foregroundStyle(.secondary)
                 Text("·").foregroundStyle(.tertiary)
@@ -216,7 +216,6 @@ struct PanelView: View {
 
     private func nextCard(next: TermMoment) -> some View {
         let accent = ink(next.info.season.accent)
-        let remain = next.date.timeIntervalSince(model.now)
         let isToday = Calendar.current.isDate(next.date, inSameDayAs: model.now)
 
         return VStack(alignment: .leading, spacing: 6) {
@@ -249,6 +248,10 @@ struct PanelView: View {
                     .font(.system(size: 17, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(accent)
+                Spacer(minLength: 0)
+                Text(Fmt.lunar(next.date))
+                    .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                    .foregroundStyle(.secondary)
             }
         }
         .padding(.horizontal, 12)

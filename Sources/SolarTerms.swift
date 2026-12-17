@@ -88,6 +88,33 @@ enum Fmt {
         return "\(seconds) 秒"
     }
 
+    /// 农历：如「农历冬月初九」
+    static func lunar(_ date: Date) -> String {
+        var cal = Calendar(identifier: .chinese)
+        cal.timeZone = .current
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.calendar = cal
+        f.timeZone = cal.timeZone
+        f.dateFormat = "MMMM"
+        // ICU 的 zh_CN 月份名已带「闰」，无需自行判断闰月（isLeapMonth 需 macOS 14）
+        let month = f.string(from: date)
+        return "农历\(month)\(dayName(cal.component(.day, from: date)))"
+    }
+
+    /// 农历日期的中文写法：初九、十四、廿一、三十
+    private static func dayName(_ d: Int) -> String {
+        let n = ["", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十"]
+        switch d {
+        case 1...10: return "初" + n[d]
+        case 11...19: return "十" + n[d - 10]
+        case 20: return "二十"
+        case 21...29: return "廿" + n[d - 20]
+        case 30: return "三十"
+        default: return "\(d)"
+        }
+    }
+
     /// 面板用的天级差：按日历天数算，像「还有 4 天」，不再逐分逐秒跳
     static func days(to target: Date, from reference: Date) -> String {
         let cal = Calendar.current
