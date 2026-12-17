@@ -157,10 +157,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// 右键菜单的完整结构（拆出来便于 --dump-menu 自检）
     func buildContextMenu() -> NSMenu {
         let menu = NSMenu()
-        let nameItem = NSMenuItem(title: "少年先生的节气", action: nil, keyEquivalent: "")
-        nameItem.isEnabled = false
-        menu.addItem(nameItem)
-        menu.addItem(.separator())
         // 显示样式
         let styleItem = NSMenuItem(title: "显示样式", action: nil, keyEquivalent: "")
         let styleMenu = NSMenu()
