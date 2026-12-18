@@ -12,24 +12,6 @@ private extension Season {
     }
 }
 
-/// 面板上的毛玻璃叠加层：调到越浓，透过来的画面越糊
-private struct FrostOverlay: NSViewRepresentable {
-    var amount: Double
-
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = .hudWindow
-        view.blendingMode = .withinWindow
-        view.state = .active
-        view.alphaValue = amount
-        return view
-    }
-
-    func updateNSView(_ view: NSVisualEffectView, context: Context) {
-        if abs(view.alphaValue - amount) > 0.001 { view.alphaValue = amount }
-    }
-}
-
 struct PanelView: View {
     @ObservedObject var model: AppModel
     @State private var hover: Int?
@@ -65,9 +47,6 @@ struct PanelView: View {
         .padding(.bottom, 12)
         .frame(width: 372)
         .background(background)
-        // 浓度直接映射到叠加层的透明度：0% 全通透，100% 最磨砂
-        // ImageRenderer 画不了 NSViewRepresentable（会渲染成占位符），预览时用环境变量跳过
-        .overlay(frostOverlay)
         .onAppear { model.startTicking() }
         .onDisappear { model.stopTicking() }
     }
@@ -84,17 +63,6 @@ struct PanelView: View {
                 RadialGradient(colors: [accent.opacity(0.07), accent.opacity(0)],
                                center: .bottomTrailing, startRadius: 2, endRadius: 200)
             }
-        }
-    }
-
-    /// 毛玻璃叠加层；`JIEQI_NO_FROST=1` 时留空，只给离屏预览用
-    @ViewBuilder
-    private var frostOverlay: some View {
-        if ProcessInfo.processInfo.environment["JIEQI_NO_FROST"] == "1" {
-            Color.clear
-        } else {
-            FrostOverlay(amount: model.glassVeil / GlassLevel.maxVeil * 0.65)
-                .allowsHitTesting(false)
         }
     }
 
