@@ -12,6 +12,24 @@ private extension Season {
     }
 }
 
+/// 面板上的毛玻璃叠加层：调到越浓，透过来的画面越糊
+private struct FrostOverlay: NSViewRepresentable {
+    var amount: Double
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .hudWindow
+        view.blendingMode = .withinWindow
+        view.state = .active
+        view.alphaValue = amount
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {
+        if abs(view.alphaValue - amount) > 0.001 { view.alphaValue = amount }
+    }
+}
+
 struct PanelView: View {
     @ObservedObject var model: AppModel
     @State private var hover: Int?
@@ -27,6 +45,9 @@ struct PanelView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
+            if let downloading = model.downloadingVersion {
+                updateCard(version: downloading)
+            }
             if let snap = model.snapshot, let focus = model.focused {
                 header(snap: snap, focus: focus)
                 detail(focus: focus)
@@ -44,6 +65,9 @@ struct PanelView: View {
         .padding(.bottom, 12)
         .frame(width: 372)
         .background(background)
+        // 浓度直接映射到叠加层的透明度：0% 全通透，100% 最磨砂
+        // ImageRenderer 画不了 NSViewRepresentable（会渲染成占位符），预览时用环境变量跳过
+        .overlay(frostOverlay)
         .onAppear { model.startTicking() }
         .onDisappear { model.stopTicking() }
     }
@@ -61,6 +85,84 @@ struct PanelView: View {
                                center: .bottomTrailing, startRadius: 2, endRadius: 200)
             }
         }
+    }
+
+    /// 毛玻璃叠加层；`JIEQI_NO_FROST=1` 时留空，只给离屏预览用
+    @ViewBuilder
+    private var frostOverlay: some View {
+        if ProcessInfo.processInfo.environment["JIEQI_NO_FROST"] == "1" {
+            Color.clear
+        } else {
+            FrostOverlay(amount: model.glassVeil / GlassLevel.maxVeil * 0.65)
+                .allowsHitTesting(false)
+        }
+    }
+
+    // MARK: - 下载更新
+
+    private func updateCard(version: String) -> some View {
+        let accent = ink((model.snapshot?.current.info.season.accent) ?? .accentColor)
+        let percent = Int((model.downloadProgress * 100).rounded())
+        var sizeText: String?
+        if model.downloadTotal > 0 {
+            let got = model.downloadReceived / 1_048_576
+            let total = model.downloadTotal / 1_048_576
+            sizeText = String(format: "%.1f / %.1f MB", got, total)
+        }
+
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text("⬇️").font(.system(size: 10.5))
+                Text("正在下载 \(version)")
+                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 0)
+                if let sizeText {
+                    Text(sizeText)
+                        .font(.system(size: 10, weight: .medium, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                Text("\(percent)%")
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(accent)
+                Button {
+                    model.cancelUpdate()
+                } label: {
+                    Text("取消")
+                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 2.5)
+                        .background(Capsule().fill(Color.red.opacity(0.82)))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
+                .help("取消这次更新下载")
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.primary.opacity(0.08))
+                    Capsule()
+                        .fill(LinearGradient(colors: [accent.opacity(0.55), accent],
+                                             startPoint: .leading, endPoint: .trailing))
+                        .frame(width: max(7, geo.size.width * model.downloadProgress))
+                }
+            }
+            .frame(height: 7)
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 9)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(accent.opacity(0.10))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(accent.opacity(0.25), lineWidth: 1)
+        )
     }
 
     // MARK: - 头部

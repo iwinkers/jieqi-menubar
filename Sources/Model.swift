@@ -54,6 +54,61 @@ enum GlassLevel: String, CaseIterable, Identifiable {
     }
 }
 
+/// 安装更新的三种结局：装好 / 失败 / 用户取消
+enum InstallOutcome: Equatable {
+    case installed
+    case failed
+    case cancelled
+}
+
+/// 下载进度回调：进度比例、已下字节、总字节
+final class DownloadDelegate: NSObject, URLSessionDownloadDelegate {
+    private let onProgress: (Double, Int64, Int64) -> Void
+    private let onFinish: (Result<URL, Error>) -> Void
+    private var settled = false
+
+    init(onProgress: @escaping (Double, Int64, Int64) -> Void,
+         onFinish: @escaping (Result<URL, Error>) -> Void) {
+        self.onProgress = onProgress
+        self.onFinish = onFinish
+    }
+
+    private func settle(_ result: Result<URL, Error>) {
+        guard !settled else { return }
+        settled = true
+        onFinish(result)
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didWriteData bytesWritten: Int64,
+                    totalBytesWritten: Int64,
+                    totalBytesExpectedToWrite: Int64) {
+        let total = totalBytesExpectedToWrite > 0
+            ? totalBytesExpectedToWrite
+            : (downloadTask.response?.expectedContentLength ?? 0)
+        let fraction = total > 0 ? min(1, Double(totalBytesWritten) / Double(total)) : 0
+        onProgress(fraction, totalBytesWritten, total)
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didFinishDownloadingTo location: URL) {
+        // 这个回调返回后临时文件就被删了，必须当场挪走
+        let tmp = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("jieqi-dl-\(UUID().uuidString).dmg")
+        do {
+            try FileManager.default.moveItem(at: location, to: tmp)
+            settle(.success(tmp))
+        } catch {
+            settle(.failure(error))
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error { settle(.failure(error)) }
+        else { settle(.failure(URLError(.unknown))) }
+    }
+}
+
 @MainActor
 final class AppModel: ObservableObject {
     @Published var now: Date = Date()
@@ -111,6 +166,17 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// 正在下载的新版本号；nil 表示没有在下载
+    @Published private(set) var downloadingVersion: String?
+    @Published private(set) var downloadProgress: Double = 0
+    @Published private(set) var downloadReceived: Double = 0
+    @Published private(set) var downloadTotal: Double = 0
+
+    private var downloadTask: URLSessionDownloadTask?
+    private var downloadSession: URLSession?
+    private var downloadDelegate: DownloadDelegate?
+    private var installCompletion: ((InstallOutcome) -> Void)?
+
     @Published var updateStatus: UpdateStatus = .idle
 
     var onStateChange: (() -> Void)?
@@ -133,6 +199,17 @@ final class AppModel: ObservableObject {
         let isz = UserDefaults.standard.double(forKey: "menuBarIconSize")
         menuBarIconSize = isz > 0 ? min(max(isz, Self.iconRange.lowerBound), Self.iconRange.upperBound) : 15
         autoUpdate = UserDefaults.standard.bool(forKey: "autoUpdate")
+        // 预览自检用：假装正在下载，方便看进度卡长什么样
+        if ProcessInfo.processInfo.environment["JIEQI_FAKE_DOWNLOAD"] == "1" {
+            downloadingVersion = "1.0.20"
+            downloadProgress = 0.42
+            downloadReceived = 1_510_000
+            downloadTotal = 3_600_000
+        }
+        // 截图自检用：JIEQI_GLASS=0.3 临时把玻璃浓度顶上去，不写盘
+        if let raw = ProcessInfo.processInfo.environment["JIEQI_GLASS"], let value = Double(raw) {
+            glassVeil = min(max(value, 0), GlassLevel.maxVeil)
+        }
     }
 
     var currentVersion: String {
@@ -260,9 +337,13 @@ final class AppModel: ObservableObject {
                     self.scheduleAutoUpdate(after: 6 * 3600)
                     return
                 }
-                self.installUpdate(from: url, version: version) { ok in
-                    // 装好就等重启，成功不再排下一轮；失败 15 分钟后再试
-                    if !ok { self.scheduleAutoUpdate(after: 15 * 60) }
+                self.installUpdate(from: url, version: version) { outcome in
+                    // 装好就等重启，成功不再排下一轮；失败 15 分钟后再试，用户取消就不再打扰
+                    switch outcome {
+                    case .installed: break
+                    case .failed: self.scheduleAutoUpdate(after: 15 * 60)
+                    case .cancelled: break
+                    }
                 }
             case .upToDate:
                 self.scheduleAutoUpdate(after: 6 * 3600)
@@ -287,8 +368,15 @@ final class AppModel: ObservableObject {
         FileHandle.standardError.write(Data(("[jieqi] " + text + "\n").utf8))
     }
 
+    /// 取消正在进行的下载
+    func cancelUpdate() {
+        guard downloadTask != nil else { return }
+        Self.dbg("用户取消下载")
+        downloadTask?.cancel()
+    }
+
     /// 下载 DMG 并替换「应用程序」里的 App；只在本体就在「应用程序」里时动手
-    func installUpdate(from url: URL, version: String, completion: @escaping (Bool) -> Void) {
+    func installUpdate(from url: URL, version: String, completion: @escaping (InstallOutcome) -> Void) {
         // 默认换「应用程序」里的那份；JIEQI_UPDATE_DEST 仅供自检时指向临时目录
         let destPath = ProcessInfo.processInfo.environment["JIEQI_UPDATE_DEST"]
             ?? "/Applications/少年先生的节气.app"
@@ -297,7 +385,7 @@ final class AppModel: ObservableObject {
         Self.dbg("bundle=\(here.path) dest=\(dest.standardizedFileURL.path)")
         guard here == dest.standardizedFileURL else {
             Self.dbg("本体不在「应用程序」，跳过自动安装")
-            completion(false)
+            completion(.failed)
             return
         }
         // 安装包不大但链路上可能很慢：单个请求 30 秒、整体给到 15 分钟
@@ -316,34 +404,82 @@ final class AppModel: ObservableObject {
                 installedVersion = version
                 onUpdateInstalled?()
             }
-            completion(ok)
+            completion(ok ? .installed : .failed)
             return
         }
 
+        guard downloadTask == nil else { return }
+        installCompletion = completion
+        downloadingVersion = version
+        downloadProgress = 0
+        downloadReceived = 0
+        downloadTotal = 0
+
+        let delegate = DownloadDelegate(
+            onProgress: { [weak self] fraction, received, total in
+                Task { @MainActor in
+                    guard let self, self.downloadingVersion != nil else { return }
+                    self.downloadProgress = fraction
+                    self.downloadReceived = Double(received)
+                    self.downloadTotal = Double(total)
+                }
+            },
+            onFinish: { [weak self] result in
+                Task { @MainActor in
+                    self?.finishDownload(result, target: target, dest: dest, version: version)
+                }
+            })
+
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 30
+        cfg.timeoutIntervalForResource = 900
+        cfg.waitsForConnectivity = false
+        let session = URLSession(configuration: cfg, delegate: delegate, delegateQueue: nil)
         var request = URLRequest(url: url)
         request.timeoutInterval = 30
-        Self.updateSession.downloadTask(with: request) { tmp, response, error in
-            Self.dbg("下载完成 tmp=\(tmp?.path ?? "nil") err=\(error?.localizedDescription ?? "-") http=\((response as? HTTPURLResponse)?.statusCode ?? -1)")
-            guard let tmp else {
-                Task { @MainActor in completion(false) }
-                return
-            }
+        let task = session.downloadTask(with: request)
+        downloadDelegate = delegate
+        downloadSession = session
+        downloadTask = task
+        Self.dbg("开始下载 \(url.absoluteString)")
+        task.resume()
+    }
+
+    /// 下载收尾：取消/失败只清状态，成功就先落盘再换包
+    private func finishDownload(_ result: Result<URL, Error>, target: URL, dest: URL, version: String) {
+        let completion = installCompletion
+        installCompletion = nil
+        downloadTask = nil
+        downloadSession?.finishTasksAndInvalidate()
+        downloadSession = nil
+        downloadDelegate = nil
+        downloadingVersion = nil
+        downloadProgress = 0
+
+        switch result {
+        case .failure(let error):
+            let cancelled = (error as? URLError)?.code == .cancelled
+            Self.dbg("下载失败：\(error.localizedDescription) cancelled=\(cancelled)")
+            completion?(cancelled ? .cancelled : .failed)
+        case .success(let tmp):
             let fm = FileManager.default
-            let dmg = target
-            try? fm.removeItem(at: dmg)
-            guard (try? fm.moveItem(at: tmp, to: dmg)) != nil else {
-                Task { @MainActor in completion(false) }
+            try? fm.removeItem(at: target)
+            guard (try? fm.moveItem(at: tmp, to: target)) != nil else {
+                completion?(.failed)
                 return
             }
-            let ok = Self.install(dmg: dmg, into: dest)
-            Task { @MainActor in
-                if ok {
-                    self.installedVersion = version
-                    self.onUpdateInstalled?()
+            Task.detached { [weak self] in
+                let ok = Self.install(dmg: target, into: dest)
+                await MainActor.run {
+                    guard let self else { return }
+                    if ok {
+                        self.installedVersion = version
+                        self.onUpdateInstalled?()
+                    }
+                    completion?(ok ? .installed : .failed)
                 }
-                completion(ok)
             }
-        }.resume()
+        }
     }
 
     /// 挂载 DMG，把新包 ditto 到临时目录再整体替换；任何一步失败都回滚旧包

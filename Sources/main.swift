@@ -10,6 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var cachedSymbolSize: Double?
     /// 自动更新已换好新版，等面板收起再重启，别读到一半被打断
     private var pendingRelaunch = false
+    /// 自检用：留着刚弹出的那份菜单，方便截图核对
+    private var shownMenu: NSMenu?
     /// 液态玻璃滑杆右侧的百分比文字
     private weak var glassPercentLabel: NSTextField?
     let model = AppModel()
@@ -59,6 +61,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
 
         model.startAutoUpdateLoop()
+
+        if CommandLine.arguments.contains("--demo-menu") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+                self?.showContextMenu()
+            }
+        }
 
         if CommandLine.arguments.contains("--demo") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
@@ -162,6 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let menu = buildContextMenu()
         // 临时挂载菜单再触发，避免 statusItem 长按菜单行为残留
         statusItem.menu = menu
+        shownMenu = menu
         statusItem.button?.performClick(nil)
         statusItem.menu = nil
     }
@@ -215,7 +224,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
         let check = NSMenuItem(title: "检查更新", action: #selector(checkUpdates), keyEquivalent: "")
         check.target = self
+        check.isEnabled = model.downloadingVersion == nil
         menu.addItem(check)
+
+        // 正在下载时给一行随时能停的入口，面板里也有「取消」按钮
+        if let downloading = model.downloadingVersion {
+            let stop = NSMenuItem(title: "取消下载 \(downloading)", action: #selector(cancelDownload), keyEquivalent: "")
+            stop.target = self
+            menu.addItem(stop)
+        }
 
         let auto = NSMenuItem(title: "自动更新", action: #selector(toggleAutoUpdate), keyEquivalent: "")
         auto.target = self
@@ -246,9 +263,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                     print("auto-update: 该版本没有 dmg 附件")
                     exit(1)
                 }
-                self.model.installUpdate(from: url, version: version) { ok in
-                    print("auto-update: install \(ok ? "ok" : "failed")")
-                    exit(ok ? 0 : 1)
+                self.model.installUpdate(from: url, version: version) { outcome in
+                    print("auto-update: install \(outcome)")
+                    exit(outcome == .installed ? 0 : 1)
                 }
             case .upToDate:
                 print("auto-update: 已是最新 \(self.model.currentVersion)")
@@ -281,6 +298,70 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let ok = abs(model.glassVeil - 0.42) < 0.001 && abs(saved - 0.42) < 0.001
         print("selftest-glass: \(ok ? "ok" : "failed")")
         exit(ok ? 0 : 1)
+    }
+
+    /// 自检：下载开始后主动取消，确认状态清干净、回调是 cancelled
+    func selftestCancel(_ urlString: String, after seconds: Double) {
+        guard let url = URL(string: urlString) else {
+            print("selftest-cancel: url 无效")
+            exit(1)
+        }
+        model.installUpdate(from: url, version: "9.9.9") { outcome in
+            print("selftest-cancel: outcome=\(outcome) downloading=\(self.model.downloadingVersion ?? "nil")")
+            exit(outcome == .cancelled ? 0 : 1)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+            guard self.model.downloadingVersion != nil else {
+                print("selftest-cancel: 还没进入下载态就结束了")
+                exit(1)
+            }
+            print("selftest-cancel: 取消前 progress=\(String(format: "%.3f", self.model.downloadProgress))")
+            self.model.cancelUpdate()
+        }
+    }
+
+    /// 自检：把弹出的右键菜单整块渲染成 PNG，用来核对滑杆标题和菜单项文字有没有对齐
+    func snapshotMenu(to path: String) {
+        NSApp.activate(ignoringOtherApps: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            self?.showContextMenu()
+        }
+        let timer = Timer(timeInterval: 2.0, repeats: false) { [weak self] _ in
+            guard let self else { exit(1) }
+            guard let glass = (self.shownMenu ?? self.buildContextMenu()).items.first(where: { $0.title == "液态玻璃" }),
+                  let view = glass.view else { print("no view"); exit(1) }
+            // 走 superview 链找到菜单内容视图本身的同级根视图
+            var root: NSView = view
+            while let sup = root.superview { root = sup }
+            print("root=\(type(of: root)) frame=\(root.frame) size=\(root.frame.size)")
+            // item.view 在根视图里的位置
+            let inRoot = view.convert(view.bounds, to: root)
+            print("glassView inRoot=\(inRoot)")
+            for sub in view.subviews {
+                print("  sub \(type(of: sub)) frame=\(sub.frame) text=\((sub as? NSTextField)?.stringValue ?? "")")
+            }
+            self.dumpMenuSiblings(root: root)
+            guard let rep = root.bitmapImageRepForCachingDisplay(in: root.bounds) else {
+                print("no rep"); exit(1)
+            }
+            root.cacheDisplay(in: root.bounds, to: rep)
+            if let data = rep.representation(using: .png, properties: [:]) {
+                try? data.write(to: URL(fileURLWithPath: path))
+                print("wrote \(path) px=\(rep.pixelsWide)x\(rep.pixelsHigh)")
+            }
+            exit(0)
+        }
+        RunLoop.main.add(timer, forMode: .eventTracking)
+    }
+
+    /// 打印菜单视图里的文字行，看看标准菜单项的标题落在哪
+    private func dumpMenuSiblings(root: NSView) {
+        func walk(_ v: NSView, _ depth: Int) {
+            let pad = String(repeating: "  ", count: depth)
+            print("\(pad)\(type(of: v)) frame=\(v.frame)")
+            for sub in v.subviews { walk(sub, depth + 1) }
+        }
+        walk(root, 0)
     }
 
     /// 自检：把右键菜单的标题按层级打印出来
@@ -329,8 +410,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             switch status {
             case .newer(let version):
                 if self.model.autoUpdate, let download {
-                    self.model.installUpdate(from: download, version: version) { ok in
-                        if !ok { self.inform("自动更新失败，可稍后重试或手动下载安装包。") }
+                    self.model.installUpdate(from: download, version: version) { outcome in
+                        if outcome == .failed {
+                            self.inform("自动更新失败，可稍后重试或手动下载安装包。")
+                        }
                     }
                     return
                 }
@@ -349,6 +432,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 break
             }
         }
+    }
+
+    @objc private func cancelDownload() {
+        model.cancelUpdate()
     }
 
     @objc private func toggleAutoUpdate() {
@@ -370,6 +457,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     /// 菜单项里的滑杆视图：标题 + 百分比 + 一根连续滑杆
+    /// 菜单里勾选栏占的宽度：标题从这儿开始才和其他菜单项的文字对齐
+    private static let menuTextIndent: CGFloat = 29
+
     private func makeGlassSliderView() -> NSView {
         let width: CGFloat = 236
         let container = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 56))
@@ -377,7 +467,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let title = NSTextField(labelWithString: "液态玻璃")
         title.font = NSFont.systemFont(ofSize: 13)
         title.textColor = .labelColor
-        title.frame = NSRect(x: 14, y: 32, width: 120, height: 18)
+        title.frame = NSRect(x: Self.menuTextIndent, y: 32, width: 130, height: 18)
         container.addSubview(title)
 
         let percent = NSTextField(labelWithString: glassPercentText())
@@ -395,7 +485,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                               action: #selector(glassSliderChanged(_:)))
         slider.isContinuous = true
         slider.controlSize = .small
-        slider.frame = NSRect(x: 14, y: 6, width: width - 28, height: 22)
+        slider.frame = NSRect(x: Self.menuTextIndent, y: 6, width: width - Self.menuTextIndent - 14, height: 22)
         container.addSubview(slider)
         return container
     }
@@ -463,6 +553,11 @@ MainActor.assumeIsolated {
     app.delegate = delegate
     app.setActivationPolicy(.accessory)
 
+    if let index = CommandLine.arguments.firstIndex(of: "--snapshot-menu"), index + 1 < CommandLine.arguments.count {
+        delegate.snapshotMenu(to: CommandLine.arguments[index + 1])
+        app.run()
+    }
+
     if CommandLine.arguments.contains("--dump-menu") {
         delegate.dumpContextMenu()
         exit(0)
@@ -474,6 +569,12 @@ MainActor.assumeIsolated {
 
     if CommandLine.arguments.contains("--auto-update-once") {
         delegate.runAutoUpdateOnce()
+        app.run()
+    }
+
+    if let index = CommandLine.arguments.firstIndex(of: "--selftest-cancel"), index + 1 < CommandLine.arguments.count {
+        let wait = Double(ProcessInfo.processInfo.environment["JIEQI_CANCEL_AFTER"] ?? "") ?? 3
+        delegate.selftestCancel(CommandLine.arguments[index + 1], after: wait)
         app.run()
     }
 
