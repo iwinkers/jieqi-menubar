@@ -8,6 +8,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var menuTicker: Timer?
     private var cachedSymbolName: String?
     private var cachedSymbolSize: Double?
+    /// 自动更新已换好新版，等面板收起再重启，别读到一半被打断
+    private var pendingRelaunch = false
     let model = AppModel()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -35,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.delegate = self
 
         model.onStateChange = { [weak self] in self?.refreshMenuBar() }
+        model.onUpdateInstalled = { [weak self] in self?.finishAutoUpdate() }
         refreshMenuBar()
 
         // 不再每 30 秒空转：只在下一次「菜单栏文字真会变」的时刻醒一次
@@ -49,8 +52,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 self.model.resync()
                 self.refreshMenuBar()
                 self.scheduleMenuBarRefresh()
+                self.model.autoUpdateTick()
             }
         }
+
+        model.startAutoUpdateLoop()
 
         if CommandLine.arguments.contains("--demo") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
@@ -99,6 +105,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func popoverDidClose(_ notification: Notification) {
         model.stopTicking()
+        if pendingRelaunch {
+            pendingRelaunch = false
+            model.relaunch()
+        }
     }
 
     private func refreshMenuBar() {
@@ -212,6 +222,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         check.target = self
         menu.addItem(check)
 
+        let auto = NSMenuItem(title: "自动更新", action: #selector(toggleAutoUpdate), keyEquivalent: "")
+        auto.target = self
+        auto.state = model.autoUpdate ? .on : .off
+        menu.addItem(auto)
+
         // 版本号：只读一行，紧贴「退出」上方
         let version = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.0.13"
         let versionItem = NSMenuItem(title: "版本 \(version)", action: nil, keyEquivalent: "")
@@ -222,6 +237,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         quit.target = self
         menu.addItem(quit)
         return menu
+    }
+
+    /// 自检：强制走一轮自动更新（检查 → 下载 → 安装），打印结果后退出
+    func runAutoUpdateOnce() {
+        model.autoUpdate = true
+        model.checkForUpdates { [weak self] status, url in
+            guard let self else { return }
+            switch status {
+            case .newer(let version):
+                print("auto-update: newer \(version)")
+                guard let url else {
+                    print("auto-update: 该版本没有 dmg 附件")
+                    exit(1)
+                }
+                self.model.installUpdate(from: url, version: version) { ok in
+                    print("auto-update: install \(ok ? "ok" : "failed")")
+                    exit(ok ? 0 : 1)
+                }
+            case .upToDate:
+                print("auto-update: 已是最新 \(self.model.currentVersion)")
+                exit(0)
+            case .failed:
+                print("auto-update: 检查失败（网络）")
+                exit(1)
+            default:
+                print("auto-update: idle")
+                exit(1)
+            }
+        }
     }
 
     /// 自检：把右键菜单的标题按层级打印出来
@@ -269,6 +313,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             guard let self else { return }
             switch status {
             case .newer(let version):
+                if self.model.autoUpdate, let download {
+                    self.model.installUpdate(from: download, version: version) { ok in
+                        if !ok { self.inform("自动更新失败，可稍后重试或手动下载安装包。") }
+                    }
+                    return
+                }
                 if let download {
                     NSWorkspace.shared.open(download)
                     self.inform("发现新版 \(version)，已开始下载安装包，下载完成后打开 DMG 把 App 拖进「应用程序」即可。")
@@ -283,6 +333,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             default:
                 break
             }
+        }
+    }
+
+    @objc private func toggleAutoUpdate() {
+        model.autoUpdate.toggle()
+        if model.autoUpdate { model.startAutoUpdateLoop() } else { model.cancelAutoUpdateLoop() }
+    }
+
+    /// 新版已经换到「应用程序」：面板开着就等收起，否则立刻重启
+    private func finishAutoUpdate() {
+        if popover.isShown {
+            pendingRelaunch = true
+        } else {
+            model.relaunch()
         }
     }
 
@@ -353,6 +417,11 @@ MainActor.assumeIsolated {
     if CommandLine.arguments.contains("--dump-menu") {
         delegate.dumpContextMenu()
         exit(0)
+    }
+
+    if CommandLine.arguments.contains("--auto-update-once") {
+        delegate.runAutoUpdateOnce()
+        app.run()
     }
 
     if let index = CommandLine.arguments.firstIndex(of: "--render"), index + 1 < CommandLine.arguments.count {

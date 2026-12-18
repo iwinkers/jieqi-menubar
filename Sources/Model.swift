@@ -64,6 +64,13 @@ final class AppModel: ObservableObject {
     @Published var launchAtLogin: Bool {
         didSet { LaunchAtLogin.set(launchAtLogin) }
     }
+    /// 自动更新：后台查新版、自己下 DMG 换掉「应用程序」里的 App，装好后重启
+    @Published var autoUpdate: Bool {
+        didSet {
+            UserDefaults.standard.set(autoUpdate, forKey: "autoUpdate")
+            if autoUpdate { startAutoUpdateLoop() } else { cancelAutoUpdateLoop() }
+        }
+    }
     /// 菜单栏文字字号
     @Published var menuBarFontSize: Double {
         didSet {
@@ -116,6 +123,7 @@ final class AppModel: ObservableObject {
         menuBarFontSize = fs > 0 ? min(max(fs, Self.fontRange.lowerBound), Self.fontRange.upperBound) : 12.5
         let isz = UserDefaults.standard.double(forKey: "menuBarIconSize")
         menuBarIconSize = isz > 0 ? min(max(isz, Self.iconRange.lowerBound), Self.iconRange.upperBound) : 15
+        autoUpdate = UserDefaults.standard.bool(forKey: "autoUpdate")
     }
 
     var currentVersion: String {
@@ -197,6 +205,193 @@ final class AppModel: ObservableObject {
             if l != r { return l > r }
         }
         return false
+    }
+
+    // MARK: - 自动更新
+
+    /// 后台检查的定时器：查完再排 6 小时后的下一次
+    private var autoUpdateTimer: Timer?
+    /// 已经换好新版、等面板收起后重启
+    private(set) var installedVersion: String?
+    /// 新版换好后交给 AppDelegate 决定何时重启
+    var onUpdateInstalled: (() -> Void)?
+
+    func startAutoUpdateLoop() {
+        guard autoUpdate else { return }
+        scheduleAutoUpdate(after: 30)
+    }
+
+    func cancelAutoUpdateLoop() {
+        autoUpdateTimer?.invalidate()
+        autoUpdateTimer = nil
+    }
+
+    /// 下一次自动检查的时间：查成一次就睡 6 小时，网络或安装失败 15 分钟后再试
+    private func scheduleAutoUpdate(after delay: TimeInterval) {
+        autoUpdateTimer?.invalidate()
+        let t = Timer(timeInterval: max(1, delay), repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.autoUpdate else { return }
+                self.autoUpdateTick()
+            }
+        }
+        t.tolerance = min(600, max(5, delay * 0.05))
+        RunLoop.main.add(t, forMode: .common)
+        autoUpdateTimer = t
+    }
+
+    /// 睡醒 / 到点各查一次：查到新版就直接装，不弹网页
+    func autoUpdateTick() {
+        guard autoUpdate, updateStatus != .checking, installedVersion == nil else { return }
+        checkForUpdates { [weak self] status, url in
+            guard let self else { return }
+            switch status {
+            case .newer(let version):
+                guard let url else {
+                    self.scheduleAutoUpdate(after: 6 * 3600)
+                    return
+                }
+                self.installUpdate(from: url, version: version) { ok in
+                    // 装好就等重启，成功不再排下一轮；失败 15 分钟后再试
+                    if !ok { self.scheduleAutoUpdate(after: 15 * 60) }
+                }
+            case .upToDate:
+                self.scheduleAutoUpdate(after: 6 * 3600)
+            case .failed:
+                self.scheduleAutoUpdate(after: 15 * 60)
+            default:
+                self.scheduleAutoUpdate(after: 6 * 3600)
+            }
+        }
+    }
+
+    private static let updateSession: URLSession = {
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 30
+        cfg.timeoutIntervalForResource = 900
+        cfg.waitsForConnectivity = false
+        return URLSession(configuration: cfg)
+    }()
+
+    nonisolated private static func dbg(_ text: String) {
+        guard ProcessInfo.processInfo.environment["JIEQI_DEBUG"] == "1" else { return }
+        FileHandle.standardError.write(Data(("[jieqi] " + text + "\n").utf8))
+    }
+
+    /// 下载 DMG 并替换「应用程序」里的 App；只在本体就在「应用程序」里时动手
+    func installUpdate(from url: URL, version: String, completion: @escaping (Bool) -> Void) {
+        // 默认换「应用程序」里的那份；JIEQI_UPDATE_DEST 仅供自检时指向临时目录
+        let destPath = ProcessInfo.processInfo.environment["JIEQI_UPDATE_DEST"]
+            ?? "/Applications/少年先生的节气.app"
+        let dest = URL(fileURLWithPath: destPath).resolvingSymlinksInPath()
+        let here = Bundle.main.bundleURL.resolvingSymlinksInPath().standardizedFileURL
+        Self.dbg("bundle=\(here.path) dest=\(dest.standardizedFileURL.path)")
+        guard here == dest.standardizedFileURL else {
+            Self.dbg("本体不在「应用程序」，跳过自动安装")
+            completion(false)
+            return
+        }
+        // 安装包不大但链路上可能很慢：单个请求 30 秒、整体给到 15 分钟
+        let cacheDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("com.iwinkers.jieqi", isDirectory: true)
+        try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
+        let target = cacheDir.appendingPathComponent("jieqi-\(version).dmg")
+
+        // 自检用：JIEQI_UPDATE_DMG 指向本地 DMG，跳过下载直接走安装
+        if let local = ProcessInfo.processInfo.environment["JIEQI_UPDATE_DMG"] {
+            Self.dbg("使用本地 DMG 自检：\(local)")
+            try? FileManager.default.removeItem(at: target)
+            let okCopy = (try? FileManager.default.copyItem(at: URL(fileURLWithPath: local), to: target)) != nil
+            let ok = okCopy && Self.install(dmg: target, into: dest)
+            if ok {
+                installedVersion = version
+                onUpdateInstalled?()
+            }
+            completion(ok)
+            return
+        }
+
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 30
+        Self.updateSession.downloadTask(with: request) { tmp, response, error in
+            Self.dbg("下载完成 tmp=\(tmp?.path ?? "nil") err=\(error?.localizedDescription ?? "-") http=\((response as? HTTPURLResponse)?.statusCode ?? -1)")
+            guard let tmp else {
+                Task { @MainActor in completion(false) }
+                return
+            }
+            let fm = FileManager.default
+            let dmg = target
+            try? fm.removeItem(at: dmg)
+            guard (try? fm.moveItem(at: tmp, to: dmg)) != nil else {
+                Task { @MainActor in completion(false) }
+                return
+            }
+            let ok = Self.install(dmg: dmg, into: dest)
+            Task { @MainActor in
+                if ok {
+                    self.installedVersion = version
+                    self.onUpdateInstalled?()
+                }
+                completion(ok)
+            }
+        }.resume()
+    }
+
+    /// 挂载 DMG，把新包 ditto 到临时目录再整体替换；任何一步失败都回滚旧包
+    nonisolated private static func install(dmg: URL, into dest: URL) -> Bool {
+        let fm = FileManager.default
+        let mount = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("jieqi-mnt")
+        try? fm.removeItem(at: mount)
+        try? fm.createDirectory(at: mount, withIntermediateDirectories: true)
+        func run(_ tool: String, _ args: [String]) -> Bool {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: tool)
+            p.arguments = args
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            do { try p.run() } catch { return false }
+            p.waitUntilExit()
+            return p.terminationStatus == 0
+        }
+        dbg("dmg=\(dmg.path) size=\(((try? fm.attributesOfItem(atPath: dmg.path))?[.size] as? Int) ?? -1)")
+        guard run("/usr/bin/hdiutil", ["attach", dmg.path, "-nobrowse", "-readonly", "-mountpoint", mount.path]) else {
+            dbg("hdiutil attach 失败")
+            return false
+        }
+        defer { _ = run("/usr/bin/hdiutil", ["detach", mount.path, "-quiet"]) }
+        let src = mount.appendingPathComponent("少年先生的节气.app")
+        guard fm.fileExists(atPath: src.path) else {
+            dbg("DMG 里没有 \(src.lastPathComponent)")
+            return false
+        }
+        let stage = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("jieqi-stage.app")
+        try? fm.removeItem(at: stage)
+        guard run("/usr/bin/ditto", [src.path, stage.path]) else {
+            dbg("ditto 到临时目录失败")
+            return false
+        }
+        let backup = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("jieqi-backup.app")
+        try? fm.removeItem(at: backup)
+        let movedOld = (try? fm.moveItem(at: dest, to: backup)) != nil
+        do {
+            try fm.moveItem(at: stage, to: dest)
+        } catch {
+            dbg("替换失败：\(error.localizedDescription)")
+            if movedOld { _ = try? fm.moveItem(at: backup, to: dest) }
+            return false
+        }
+        try? fm.removeItem(at: backup)
+        try? fm.removeItem(at: dmg)
+        return true
+    }
+
+    /// 新版已换到「应用程序」：本轮退出，1 秒后重新拉起
+    func relaunch() {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", "sleep 1; /usr/bin/open \"/Applications/少年先生的节气.app\""]
+        try? p.run()
+        NSApp.terminate(nil)
     }
 
     var snapshot: (current: TermMoment, next: TermMoment)? {
