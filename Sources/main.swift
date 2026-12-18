@@ -10,6 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var cachedSymbolSize: Double?
     /// 自动更新已换好新版，等面板收起再重启，别读到一半被打断
     private var pendingRelaunch = false
+    /// 液态玻璃滑杆右侧的百分比文字
+    private weak var glassPercentLabel: NSTextField?
     let model = AppModel()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -206,16 +208,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         login.target = self
         login.state = model.launchAtLogin ? .on : .off
         menu.addItem(login)
+        // 液态玻璃：菜单里放一根滑杆，0% = 纯系统毛玻璃，100% = 最磨砂
         let glassItem = NSMenuItem(title: "液态玻璃", action: nil, keyEquivalent: "")
-        let glassMenu = NSMenu()
-        for level in GlassLevel.allCases {
-            let item = NSMenuItem(title: level.label, action: #selector(setGlass(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = level.rawValue
-            item.state = model.glass == level ? .on : .off
-            glassMenu.addItem(item)
-        }
-        glassItem.submenu = glassMenu
+        glassItem.view = makeGlassSliderView()
         menu.addItem(glassItem)
 
         let check = NSMenuItem(title: "检查更新", action: #selector(checkUpdates), keyEquivalent: "")
@@ -266,6 +261,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 exit(1)
             }
         }
+    }
+
+    /// 自检：确认菜单里的滑杆能改到玻璃浓度并写进 UserDefaults
+    func selftestGlass() {
+        model.glassVeil = 0
+        let menu = buildContextMenu()
+        guard let item = menu.items.first(where: { $0.title == "液态玻璃" }),
+              let container = item.view,
+              let slider = container.subviews.compactMap({ $0 as? NSSlider }).first else {
+            print("selftest-glass: 菜单里没找到滑杆")
+            exit(1)
+        }
+        print("selftest-glass: slider min=\(slider.minValue) max=\(slider.maxValue) value=\(slider.doubleValue)")
+        slider.doubleValue = 0.42
+        slider.sendAction(slider.action, to: slider.target)
+        let saved = UserDefaults.standard.double(forKey: "glassVeil")
+        print("selftest-glass: model=\(String(format: "%.2f", model.glassVeil)) saved=\(String(format: "%.2f", saved))")
+        let ok = abs(model.glassVeil - 0.42) < 0.001 && abs(saved - 0.42) < 0.001
+        print("selftest-glass: \(ok ? "ok" : "failed")")
+        exit(ok ? 0 : 1)
     }
 
     /// 自检：把右键菜单的标题按层级打印出来
@@ -354,10 +369,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         model.launchAtLogin.toggle()
     }
 
-    @objc private func setGlass(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String,
-              let level = GlassLevel(rawValue: raw) else { return }
-        model.glass = level
+    /// 菜单项里的滑杆视图：标题 + 百分比 + 一根连续滑杆
+    private func makeGlassSliderView() -> NSView {
+        let width: CGFloat = 236
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 56))
+
+        let title = NSTextField(labelWithString: "液态玻璃")
+        title.font = NSFont.systemFont(ofSize: 13)
+        title.textColor = .labelColor
+        title.frame = NSRect(x: 14, y: 32, width: 120, height: 18)
+        container.addSubview(title)
+
+        let percent = NSTextField(labelWithString: glassPercentText())
+        percent.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        percent.textColor = .secondaryLabelColor
+        percent.alignment = .right
+        percent.frame = NSRect(x: width - 68, y: 33, width: 54, height: 16)
+        container.addSubview(percent)
+        glassPercentLabel = percent
+
+        let slider = NSSlider(value: model.glassVeil,
+                              minValue: 0,
+                              maxValue: GlassLevel.maxVeil,
+                              target: self,
+                              action: #selector(glassSliderChanged(_:)))
+        slider.isContinuous = true
+        slider.controlSize = .small
+        slider.frame = NSRect(x: 14, y: 6, width: width - 28, height: 22)
+        container.addSubview(slider)
+        return container
+    }
+
+    private func glassPercentText() -> String {
+        String(format: "%.0f%%", model.glassVeil / GlassLevel.maxVeil * 100)
+    }
+
+    @objc private func glassSliderChanged(_ sender: NSSlider) {
+        model.glassVeil = sender.doubleValue
+        glassPercentLabel?.stringValue = glassPercentText()
     }
 
     private func inform(_ text: String) {
@@ -417,6 +466,10 @@ MainActor.assumeIsolated {
     if CommandLine.arguments.contains("--dump-menu") {
         delegate.dumpContextMenu()
         exit(0)
+    }
+
+    if CommandLine.arguments.contains("--selftest-glass") {
+        delegate.selftestGlass()
     }
 
     if CommandLine.arguments.contains("--auto-update-once") {

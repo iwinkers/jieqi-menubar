@@ -52,7 +52,7 @@ struct PanelView: View {
 
     private var background: some View {
         ZStack {
-            Color(nsColor: .windowBackgroundColor).opacity(model.glass.veil)
+            Color(nsColor: .windowBackgroundColor).opacity(model.glassVeil)
             if let snap = model.snapshot {
                 let accent = ink(snap.current.info.season.accent)
                 RadialGradient(colors: [accent.opacity(0.13), accent.opacity(0)],

@@ -41,6 +41,9 @@ enum GlassLevel: String, CaseIterable, Identifiable {
         }
     }
 
+    /// 滑杆上限：再往上就盖过系统毛玻璃了
+    static let maxVeil: Double = 0.6
+
     /// 覆盖在毛玻璃上的底色浓度：0 = 纯系统毛玻璃
     var veil: Double {
         switch self {
@@ -100,10 +103,10 @@ final class AppModel: ObservableObject {
     /// 本次查询到的安装包直链（Release 里的 .dmg 附件），没有就是 nil
     private(set) var downloadURL: URL?
 
-    /// 面板玻璃浓度
-    @Published var glass: GlassLevel {
+    /// 面板玻璃浓度：滑杆值 0…0.6，0 = 纯系统毛玻璃，0.6 = 最磨砂
+    @Published var glassVeil: Double {
         didSet {
-            UserDefaults.standard.set(glass.rawValue, forKey: "glassLevel")
+            UserDefaults.standard.set(glassVeil, forKey: "glassVeil")
             onStateChange?()
         }
     }
@@ -118,7 +121,13 @@ final class AppModel: ObservableObject {
         let saved = UserDefaults.standard.string(forKey: "menuBarStyle") ?? MenuBarStyle.name.rawValue
         style = MenuBarStyle(rawValue: saved) ?? .name
         launchAtLogin = LaunchAtLogin.isEnabled
-        glass = GlassLevel(rawValue: UserDefaults.standard.string(forKey: "glassLevel") ?? "") ?? .clear
+        if let saved = UserDefaults.standard.object(forKey: "glassVeil") as? Double {
+            glassVeil = min(max(saved, 0), GlassLevel.maxVeil)
+        } else {
+            // 老版本存的是三档字符串，换算成浓度
+            let legacy = UserDefaults.standard.string(forKey: "glassLevel") ?? ""
+            glassVeil = GlassLevel(rawValue: legacy)?.veil ?? 0
+        }
         let fs = UserDefaults.standard.double(forKey: "menuBarFontSize")
         menuBarFontSize = fs > 0 ? min(max(fs, Self.fontRange.lowerBound), Self.fontRange.upperBound) : 12.5
         let isz = UserDefaults.standard.double(forKey: "menuBarIconSize")
